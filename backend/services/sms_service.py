@@ -1,4 +1,5 @@
 import os
+import json
 from pathlib import Path
 from typing import Optional
 from dotenv import dotenv_values, load_dotenv
@@ -22,7 +23,8 @@ class WhatsAppService:
         if self.is_configured:
             try:
                 from twilio.rest import Client
-                self.client = Client(self.account_sid, self.auth_token)
+                from twilio.http.http_client import TwilioHttpClient
+                self.client = Client(self.account_sid, self.auth_token, http_client=TwilioHttpClient(timeout=15))
                 print("✅ Twilio WhatsApp service initialized successfully")
                 print(f"   WhatsApp From: {self.whatsapp_number}")
             except Exception as e:
@@ -48,7 +50,8 @@ class WhatsAppService:
         hospital_address: str,
         patient_info: Optional[str] = None,
         eta: Optional[str] = None,
-        driver_name: Optional[str] = None
+        driver_name: Optional[str] = None,
+        status_callback: Optional[str] = None
     ) -> dict:
         """
         Send WhatsApp message to ambulance driver about hospital assignment
@@ -117,11 +120,9 @@ class WhatsAppService:
             if self.whatsapp_number.strip().lower() == admin_number:
                 return {"success": False, "error": "Set TWILIO_WHATSAPP_NUMBER to a Twilio WhatsApp sender different from the recipient."}
 
-            message = self.client.messages.create(
-                body=message_body,
-                from_=self.whatsapp_number,
-                to=admin_number
-            )
+            content_sid = os.getenv("SARS_TWILIO_ASSIGNMENT_CONTENT_SID")
+            variables = {"1": ambulance_id, "2": hospital_name, "3": hospital_address, "4": str(eta or "Unavailable")}
+            message = self._submit(admin_number, message_body, status_callback, content_sid, variables)
 
             return {
                 "success": True,
@@ -133,14 +134,28 @@ class WhatsAppService:
             }
 
         except Exception as e:
-            return {
-                "success": False,
-                "error": str(e),
-                "to": driver_phone,
-                "type": "whatsapp"
-            }
+            return self._submission_error(e)
 
-    def send_custom_message(self, phone_number: str, message: str) -> dict:
+    def _submit(self, recipient, body, status_callback, content_sid=None, variables=None):
+        options = {"status_callback": status_callback} if status_callback else {}
+        if content_sid:
+            options.update(content_sid=content_sid, content_variables=json.dumps(variables))
+        else:
+            options["body"] = body
+        return self.client.messages.create(from_=self.whatsapp_number, to=recipient, **options)
+
+    @staticmethod
+    def _submission_error(error):
+        http_status = getattr(error, "status", None)
+        rejected = isinstance(http_status, int) and 400 <= http_status < 500 and http_status != 408
+        return {
+            "success": False,
+            "status": "failed" if rejected else "unknown",
+            "error_code": getattr(error, "code", None),
+            "error": "Twilio rejected the message." if rejected else "Twilio submission outcome could not be confirmed.",
+        }
+
+    def send_custom_message(self, phone_number: str, message: str, status_callback: Optional[str] = None) -> dict:
         """
         Send a custom WhatsApp message
 
@@ -168,11 +183,7 @@ class WhatsAppService:
             if self.whatsapp_number.strip().lower() == to_number.strip().lower():
                 return {"success": False, "error": "The Twilio WhatsApp sender and recipient must be different."}
 
-            msg = self.client.messages.create(
-                body=message,
-                from_=self.whatsapp_number,
-                to=to_number
-            )
+            msg = self._submit(to_number, message, status_callback)
 
             return {
                 "success": True,
@@ -183,19 +194,15 @@ class WhatsAppService:
             }
 
         except Exception as e:
-            return {
-                "success": False,
-                "error": str(e),
-                "to": phone_number,
-                "type": "whatsapp"
-            }
+            return self._submission_error(e)
 
     def send_emergency_update(
         self,
         driver_phone: str,
         ambulance_id: str,
         update_type: str,
-        details: str
+        details: str,
+        status_callback: Optional[str] = None,
     ) -> dict:
         """
         Send emergency update to ambulance driver via WhatsApp
@@ -215,7 +222,7 @@ class WhatsAppService:
 
 Please acknowledge and take necessary action."""
 
-        return self.send_custom_message(driver_phone, message)
+        return self.send_custom_message(driver_phone, message, status_callback)
 
 
 # Singleton instance

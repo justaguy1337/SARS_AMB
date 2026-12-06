@@ -1,31 +1,36 @@
 # SARS Phase 2 implementation plan
 
-Phase 2 should make dispatch records durable and shared across operators, then add live GPS, reliable notification status, and operational reporting. The current app supports a local demo.
+Phase 2 makes dispatch records durable and shared across operators. Live GPS and deployment readiness remain separate milestones.
 
 ## Current baseline
 
 | Area | What the app supports today |
 | --- | --- |
 | Accounts | SQLite stores accounts, sessions, and driver-to-ambulance links. The backend checks roles and limits drivers to their assigned ambulance. |
-| Emergency records | The frontend saves reports in browser storage. The backend emergency API uses memory and is separate from the frontend workflow. |
-| Fleet and dispatch | The backend stores fleet and dispatch state in memory. Fleet views poll the backend every second. The five-second auto-dispatch starts after valid road routes are ready. |
+| Emergency records | Operators share PostgreSQL records. They can explicitly import reports from browser storage. |
+| Fleet and dispatch | PostgreSQL stores the fleet, dispatches, route geometry, and dispatch events. Fleet views poll the backend every second. Auto-dispatch starts after valid road routes are ready. |
 | Tracking | TomTom supplies road geometry and travel estimates. The backend simulates motion along the route and supplies position and remaining ETA to the UI. |
-| WhatsApp | Twilio receives dispatch notifications. The tracking page shows provider acceptance and the message reference. Final delivery can be checked in Twilio Console. |
+| WhatsApp | The backend submits notifications after committing dispatch. Signed callbacks update each attempt, and operators can retry a confirmed failure from tracking. Public HTTPS is required for live callbacks. |
 | Analytics | Fleet status uses backend data. Historical reports still include demo data. |
 
-## Required work in order
+## Implemented scope
 
-1. **Persist operational records.** Add versioned database migrations for ambulances, emergencies, dispatches, routes, dispatch events, and notification attempts. Move emergency creation and updates to the backend. Preserve existing browser reports through an explicit import if they need to be retained. Verify that dispatches survive restart and appear in a second operator's session.
-2. **Make assignment atomic.** Reserve the ambulance and record the dispatch in one transaction. Enforce one active assignment per ambulance and emergency, and make retries return the original dispatch. Send WhatsApp after the transaction commits and record each notification attempt separately. Test two dispatchers competing for the same vehicle.
-3. **Track notification delivery.** Store the Twilio message reference and final delivery status. Verify callback signatures and handle repeat or out-of-order callbacks. Provide a notification retry action that does not create another dispatch. Use approved WhatsApp templates where required. [Twilio message statuses](https://www.twilio.com/docs/messaging/api/message-resource)
-4. **Add live GPS when a driver app or device feed is available.** Accept authenticated, timestamped position updates for the assigned ambulance. Keep the latest location separate from GPS history and show when a position is stale. Keep simulation available for demos. Continue polling until update volume or latency justifies WebSockets.
-5. **Prepare a shared deployment.** Use HTTPS, secure session cookies, controlled staff onboarding, audit logs, and a documented backup and restore process. Add automated coverage for permissions, concurrent dispatch, and delivery updates. Replace demo analytics with reports calculated from stored dispatch events.
+1. **Persist operational records.** Versioned migrations create the PostgreSQL schema. Emergency creation, edits, and archiving use the backend. The browser import copies reports and skips duplicate IDs.
+2. **Make assignment atomic.** One transaction reserves the ambulance, records the dispatch, and queues its first WhatsApp attempt. Database constraints allow at most one active assignment per ambulance or emergency. A retry with the same request ID returns the original dispatch.
+3. **Track notification delivery.** Verified callbacks update the matching attempt and ignore stale status changes. Operators can retry confirmed failures. Approved WhatsApp templates can be configured for out-of-window assignments. [Twilio message statuses](https://www.twilio.com/docs/messaging/api/message-resource)
+
+Run the frontend suite with `npm test -- --watchAll=false`. For backend integration tests, set `SARS_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `python -m unittest -v test_phase2_postgres` from `backend/`. The tests use a temporary schema and mock outbound WhatsApp.
+
+## Remaining work
+
+- **Live GPS.** Accept authenticated, timestamped position updates and indicate stale positions. Keep simulation available for demos. Continue polling until update volume or latency justifies WebSockets.
+- **Shared deployment.** Configure a public HTTPS callback, secure cookies, controlled staff onboarding, and backup and restore. Move auth storage before multi-host deployment and replace demo analytics with reports from stored events.
 
 ## Database recommendation
 
-Keep **SQLite for local development and the single-instance demo**. It already stores accounts, sessions, and driver links. The first priority is durable server-side storage for fleet, incidents, and dispatches. [SQLite guidance](https://www.sqlite.org/whentouse.html)
+Keep **SQLite for the local account store** on a single host. It stores accounts, sessions, and driver links. [SQLite guidance](https://www.sqlite.org/whentouse.html)
 
-Use **PostgreSQL with PostGIS for a shared deployment with concurrent dispatchers and live GPS**. Use PostgreSQL transactions and database constraints to prevent double-dispatch. Store each ambulance's latest location separately from its timestamped GPS history. Use PostGIS to shortlist nearby available ambulances, then rank them by road ETA from TomTom. [PostgreSQL locking](https://www.postgresql.org/docs/current/explicit-locking.html) · [PostGIS distance queries](https://postgis.net/docs/ST_DWithin.html)
+**PostgreSQL** now handles shared operational data and concurrent dispatch. Add **PostGIS** with live GPS. Store each ambulance's latest location separately from its timestamped GPS history. Use PostGIS to shortlist nearby available ambulances, then rank them by TomTom road ETA. [PostgreSQL locking](https://www.postgresql.org/docs/current/explicit-locking.html) · [PostGIS distance queries](https://postgis.net/docs/ST_DWithin.html)
 
 ## Optional follow-on work
 

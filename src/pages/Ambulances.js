@@ -220,14 +220,14 @@ const Ambulances = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#dbeafe",
+                    bgcolor: "info.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <DirectionsCar sx={{ color: "#3b82f6" }} />
+                  <DirectionsCar sx={{ color: "info.main" }} />
                 </Box>
                 <Box>
                   <Typography variant="h5" fontWeight="bold">
@@ -248,17 +248,17 @@ const Ambulances = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#d1fae5",
+                    bgcolor: "success.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <CheckCircle sx={{ color: "#10b981" }} />
+                  <CheckCircle sx={{ color: "success.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#10b981">
+                  <Typography variant="h5" fontWeight="bold" color="success.main">
                     {counts.available}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -276,17 +276,17 @@ const Ambulances = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#fef3c7",
+                    bgcolor: "warning.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <LocalHospital sx={{ color: "#f59e0b" }} />
+                  <LocalHospital sx={{ color: "warning.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#f59e0b">
+                  <Typography variant="h5" fontWeight="bold" color="warning.main">
                     {counts.active}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -314,7 +314,7 @@ const Ambulances = () => {
                   <Build sx={{ color: "var(--app-muted)" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#6b7280">
+                  <Typography variant="h5" fontWeight="bold" color="text.secondary">
                     {counts.maintenance}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -631,7 +631,7 @@ const Ambulances = () => {
                                 width: 40,
                                 height: 40,
                                 mr: 2,
-                                bgcolor: "#3b82f6",
+                                bgcolor: "info.main",
                               }}
                             >
                               {selectedAmbulance.driver.name.charAt(0)}
@@ -773,25 +773,26 @@ const Ambulances = () => {
                       <Box
                         sx={{
                           p: 2,
-                          bgcolor: "#fef3c7",
-                          border: "1px solid #fde047",
+                          bgcolor: "warning.soft",
+                          border: 1,
+                          borderColor: "divider",
                           borderRadius: 1,
                         }}
                       >
                         <Typography
                           variant="subtitle2"
                           fontWeight={600}
-                          color="#92400e"
+                          color="warning.main"
                           gutterBottom
                         >
                           Active Emergency
                         </Typography>
-                        <Typography variant="body2" color="#92400e">
+                        <Typography variant="body2" color="warning.main">
                           Currently responding to{" "}
                           {selectedAmbulance.currentEmergency}
                         </Typography>
                         {selectedAmbulance.eta && (
-                          <Typography variant="caption" color="#92400e">
+                          <Typography variant="caption" color="warning.main">
                             ETA: {selectedAmbulance.eta}
                           </Typography>
                         )}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
   Box,
   Grid,
@@ -30,6 +31,7 @@ import { roleLabels } from '../components/Sidebar';
 
 const Settings = () => {
   const { account } = useAuth();
+  const { themePreference, onThemeChange } = useOutletContext();
   const [activeTab, setActiveTab] = useState(0);
   const [settings, setSettings] = useState({
     emailNotifications: true,
@@ -40,7 +42,6 @@ const Settings = () => {
     mediumPriorityAlerts: false,
     language: 'en',
     timezone: 'Asia/Kolkata',
-    theme: 'light',
     mapStyle: 'standard',
   });
 
@@ -277,11 +278,12 @@ const Settings = () => {
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <FormControl fullWidth>
-                    <InputLabel>Theme</InputLabel>
+                    <InputLabel id="theme-label">Theme</InputLabel>
                     <Select
-                      value={settings.theme}
+                      labelId="theme-label"
+                      value={themePreference}
                       label="Theme"
-                      onChange={(e) => handleChange('theme', e.target.value)}
+                      onChange={(e) => onThemeChange(e.target.value)}
                     >
                       <MenuItem value="light">Light</MenuItem>
                       <MenuItem value="dark">Dark</MenuItem>

@@ -92,6 +92,13 @@ export const ambulanceAPI = {
 };
 
 // Dispatch API
+export const emergencyAPI = {
+  list: async () => (await apiClient.get('/emergencies/', { timeout: 5000 })).data,
+  create: async (report) => (await apiClient.post('/emergencies/', report)).data.emergency,
+  archive: async (id) => apiClient.delete(`/emergencies/${encodeURIComponent(id)}`),
+  importReports: async (reports) => (await apiClient.post('/emergencies/import', reports)).data,
+};
+
 export const dispatchAPI = {
   /**
    * Create new dispatch
@@ -116,6 +123,9 @@ export const dispatchAPI = {
     const response = await apiClient.get(`/dispatch/${dispatchId}`);
     return response.data;
   },
+
+  getNotification: async (id) => (await apiClient.get(`/dispatch/${encodeURIComponent(id)}/notification`, { timeout: 5000 })).data,
+  retryNotification: async (id, attemptId) => (await apiClient.post(`/dispatch/${encodeURIComponent(id)}/notification/retry`, { attempt_id: attemptId })).data,
 
   /**
    * Update dispatch status

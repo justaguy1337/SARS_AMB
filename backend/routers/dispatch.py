@@ -1,210 +1,224 @@
-from fastapi import APIRouter, Depends, HTTPException
-from typing import Dict, Any
+import re
 from time import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from pydantic import ValidationError
-from routers.ambulances import active_journeys, find_ambulance
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from psycopg2.errors import UniqueViolation
+from psycopg2.extras import Json
+from starlette.concurrency import run_in_threadpool
+
 from services.accounts import current_account, require_operator
-from services.journeys import JourneyRoute, distance_between, journey_snapshot, start_journey
+from services.emergency_reports import EmergencyReport, Pickup
+from services.journeys import JourneyRoute, distance_between, start_journey
+from services.notifications import RETRYABLE, STATUS_ORDER, apply_status, callback_url, enqueue, notification_for, notification_view
+from services.operations import DISPATCH_ROWS, get_ambulance, get_dispatch, record_event, tracking_snapshot
+from services.postgres import transaction
 from services.sms_service import sms_service
+
 
 router = APIRouter()
 
-# In-memory storage for dispatches (replace with database in production)
-dispatches = {}
-journeys = {}
+
+class DispatchRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    request_id: str | None = Field(default=None, min_length=1, max_length=120)
+    emergency_id: str | None = Field(default=None, min_length=1, max_length=80)
+    ambulance_id: str = Field(min_length=1, max_length=64)
+    hospital_name: str = Field(min_length=1, max_length=200)
+    hospital_address: str = Field(min_length=1, max_length=500)
+    # Older callers supply a phone number. The stored fleet record is authoritative.
+    patient_info: str | None = Field(default=None, max_length=4500)
+    eta: str | int = "8 minutes"
+    destination_address: str | None = Field(default=None, min_length=1, max_length=500)
+    emergency_report: EmergencyReport | None = None
+    journey_route: JourneyRoute | None = None
 
 
-def dispatch_response(dispatch):
-    return {
-        "success": True,
-        "message": "Ambulance dispatched successfully",
-        **{field: dispatch[field] for field in ("dispatch_id", "ambulance_id", "emergency_id", "hospital_name", "eta")},
-        "whatsapp_status": {
-            "sent": dispatch["whatsapp_sent"],
-            "message_sid": dispatch["whatsapp_sid"],
-            "status": dispatch.get("whatsapp_status_at_submission"),
-            "error": dispatch["whatsapp_error"],
-        },
-    }
+class RetryRequest(BaseModel):
+    attempt_id: UUID
 
 
-@router.post("/", dependencies=[Depends(require_operator)])
-async def dispatch_ambulance(dispatch_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Dispatch an ambulance to an emergency location via WhatsApp
+class DispatchUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    update_type: str = Field(default="UPDATE", min_length=1, max_length=80)
+    details: str = Field(min_length=1, max_length=1400)
 
-    Expected data:
-    - ambulance_id: ID of the ambulance to dispatch
-    - emergency_id: ID of the emergency
-    - patient_info: Patient information (optional)
-    - hospital_name: Name of the destination hospital
-    - hospital_address: Address of the destination hospital
-    - driver_phone: Driver's phone number (E.164 format, e.g., +919876543210)
-    - eta: Estimated time of arrival (optional)
-    """
-    ambulance_id = dispatch_data.get("ambulance_id")
-    hospital_name = dispatch_data.get("hospital_name")
-    hospital_address = dispatch_data.get("hospital_address")
-    driver_phone = dispatch_data.get("driver_phone")
-    emergency_id = dispatch_data.get("emergency_id")
 
-    # Validate required fields
-    if not all([ambulance_id, hospital_name, hospital_address, driver_phone]):
-        raise HTTPException(
-            status_code=400,
-            detail="Missing required fields: ambulance_id, hospital_name, hospital_address, driver_phone"
-        )
+def submission_response(dispatch, attempt):
+    return {"success": True, "message": "Ambulance dispatched successfully", "dispatch_id": dispatch["id"],
+            "ambulance_id": dispatch["ambulance_id"], "emergency_id": dispatch["emergency_id"],
+            "hospital_name": dispatch["assignment"]["hospital_name"], "eta": dispatch["assignment"]["eta"],
+            "whatsapp_status": notification_view(attempt)}
 
-    ambulance = find_ambulance(ambulance_id)
-    route = None
-    address = dispatch_data.get("destination_address")
-    if dispatch_data.get("journey_route") is not None:
+
+@router.post("/")
+def dispatch_ambulance(data: DispatchRequest, account=Depends(require_operator)):
+    route = data.journey_route
+    if route and (not data.emergency_id or not data.destination_address):
+        raise HTTPException(status_code=422, detail="Emergency ID and pickup address are required for a tracked dispatch")
+
+    dispatch_id = f"DSP-{uuid4().hex.upper()}"
+    emergency_id = data.emergency_id or f"EMG-{uuid4().hex[:12].upper()}"
+    request_id = data.request_id or data.emergency_id or dispatch_id
+    address = data.destination_address or data.hospital_address
+    with transaction() as cursor:
+        # Serialize retries even before there is a dispatch row to lock.
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"sars-dispatch:{request_id}",))
+        cursor.execute("SELECT * FROM dispatches WHERE request_id = %s", (request_id,))
+        previous = cursor.fetchone()
+        if previous:
+            if previous["ambulance_id"] != data.ambulance_id or (data.emergency_id and previous["emergency_id"] != data.emergency_id):
+                raise HTTPException(status_code=409, detail="This dispatch request has already been used for a different assignment")
+            return submission_response(previous, notification_for(cursor, previous["id"]))
+
+        # Acquire the ambulance before the emergency, including when releasing a dispatch.
+        ambulance = get_ambulance(cursor, data.ambulance_id, lock=True)
         if not ambulance:
             raise HTTPException(status_code=404, detail="Ambulance not found")
-        if not emergency_id or not isinstance(address, str) or not address.strip():
-            raise HTTPException(status_code=422, detail="Emergency ID and pickup address are required for tracking")
-        for dispatch in dispatches.values():
-            if dispatch["emergency_id"] == emergency_id:
-                if dispatch["ambulance_id"] != ambulance_id:
-                    raise HTTPException(status_code=409, detail="This emergency is already assigned to another ambulance")
-                return dispatch_response(dispatch)
-        try:
-            route = JourneyRoute.model_validate(dispatch_data["journey_route"])
-        except ValidationError as error:
-            raise HTTPException(status_code=422, detail="Invalid dispatch route geometry or duration") from error
-        location = ambulance["current_location"]
-        origin = (location["longitude"], location["latitude"])
-        if distance_between(origin, route.coordinates[0]) > 300:
-            raise HTTPException(status_code=409, detail="Ambulance position changed. Recalculate routes before dispatching.")
-    if ambulance and (ambulance["status"] != "available" or ambulance_id in active_journeys):
-        raise HTTPException(status_code=409, detail="This ambulance is no longer available")
+        report = data.emergency_report
+        if not report and (not data.emergency_id or not route):
+            report = EmergencyReport(description=(data.patient_info or "Dispatch reported by operator")[:4000], location=Pickup(address=address))
+        if report:
+            cursor.execute("INSERT INTO emergencies (id, report, status) VALUES (%s, %s, 'awaiting_dispatch') ON CONFLICT (id) DO NOTHING",
+                           (emergency_id, Json(report.model_dump(mode="json"))))
+        cursor.execute("SELECT * FROM emergencies WHERE id = %s FOR UPDATE", (emergency_id,))
+        emergency = cursor.fetchone()
+        if not emergency or emergency["archived_at"]:
+            raise HTTPException(status_code=404, detail="Emergency not found")
+        cursor.execute("SELECT * FROM dispatches WHERE emergency_id = %s AND ended_at IS NULL", (emergency_id,))
+        active = cursor.fetchone()
+        if active:
+            raise HTTPException(status_code=409, detail="This emergency already has an active ambulance")
+        if emergency["status"] in {"completed", "cancelled"}:
+            raise HTTPException(status_code=409, detail="This emergency is closed")
+        if ambulance["status"] != "available":
+            raise HTTPException(status_code=409, detail="This ambulance is no longer available")
 
-    dispatch_id = f"DSP-{uuid4().hex[:12].upper()}"
-    eta = f"{(route.duration_seconds + 59) // 60} minutes" if route else dispatch_data.get("eta", "8 minutes")
-    notification_eta = eta
-    if route:
-        minutes, seconds = divmod(route.duration_seconds, 60)
-        notification_eta = f"{minutes} minutes {seconds} seconds to pickup"
-
-    # Send WhatsApp notification
-    whatsapp_result = sms_service.send_hospital_assignment(
-        driver_phone=driver_phone,
-        ambulance_id=ambulance_id,
-        hospital_name=hospital_name,
-        hospital_address=hospital_address,
-        patient_info=dispatch_data.get("patient_info"),
-        eta=notification_eta,
-        driver_name=ambulance["driver"]["name"] if ambulance else dispatch_data.get("driver_name"),
-    )
-
-    # Store dispatch information
-    dispatches[dispatch_id] = {
-        "dispatch_id": dispatch_id,
-        "ambulance_id": ambulance_id,
-        "emergency_id": emergency_id,
-        "hospital_name": hospital_name,
-        "hospital_address": hospital_address,
-        "driver_phone": driver_phone,
-        "patient_info": dispatch_data.get("patient_info"),
-        "eta": eta,
-        "status": "dispatched",
-        "whatsapp_sent": whatsapp_result.get("success", False),
-        "whatsapp_sid": whatsapp_result.get("message_sid"),
-        "whatsapp_status_at_submission": whatsapp_result.get("status"),
-        "whatsapp_error": whatsapp_result.get("error")
-    }
-
-    if route is not None:
-        journey = start_journey(route, dispatch_id, emergency_id, address)
-        journeys[dispatch_id] = journey
-        active_journeys[ambulance_id] = journey
-    elif ambulance:
-        ambulance["status"] = "en_route"
-
-    return dispatch_response(dispatches[dispatch_id])
+        if route:
+            origin = (ambulance["location"]["longitude"], ambulance["location"]["latitude"])
+            if distance_between(origin, route.coordinates[0]) > 300:
+                raise HTTPException(status_code=409, detail="Ambulance position changed. Recalculate routes before dispatching.")
+            pickup = emergency["report"]["location"]
+            if pickup.get("longitude") is None and data.emergency_report and data.emergency_report.location.longitude is not None:
+                pickup = data.emergency_report.location.model_dump()
+                updated = {**emergency["report"], "location": pickup}
+                cursor.execute("UPDATE emergencies SET report = %s WHERE id = %s", (Json(updated), emergency_id))
+            if pickup.get("longitude") is not None and distance_between((pickup["longitude"], pickup["latitude"]), route.coordinates[-1]) > 300:
+                raise HTTPException(status_code=409, detail="Pickup location changed. Recalculate routes before dispatching.")
+            address = pickup["address"]
+            minutes, seconds = divmod(route.duration_seconds, 60)
+            eta = f"{(route.duration_seconds + 59) // 60} minutes"
+            notification_eta = f"{minutes} minutes {seconds} seconds to pickup"
+        else:
+            eta = notification_eta = str(data.eta)
+        driver = ambulance["profile"]["driver"]
+        assignment = {"hospital_name": data.hospital_name, "hospital_address": data.hospital_address,
+                      "destination_address": address, "patient_info": data.patient_info, "eta": eta,
+                      "notification_eta": notification_eta, "driver_phone": driver["phone"], "driver_name": driver["name"]}
+        started_at = time()
+        cursor.execute("""
+            INSERT INTO dispatches (id, request_id, ambulance_id, emergency_id, assignment, started_at)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING *
+        """, (dispatch_id, request_id, data.ambulance_id, emergency_id, Json(assignment), started_at))
+        dispatch = cursor.fetchone()
+        if route:
+            journey = start_journey(route, dispatch_id, emergency_id, address, started_at)
+            cursor.execute("INSERT INTO dispatch_routes VALUES (%s, %s, %s)", (dispatch_id, Json(route.model_dump(mode="json")), Json(journey["distances"])))
+        cursor.execute("UPDATE ambulances SET status = 'en_route' WHERE id = %s", (data.ambulance_id,))
+        cursor.execute("UPDATE emergencies SET status = 'en_route' WHERE id = %s", (emergency_id,))
+        record_event(cursor, dispatch_id, "assigned", account["id"])
+        attempt = enqueue(cursor, dispatch_id)
+    return submission_response(dispatch, attempt)
 
 
-@router.get("/{dispatch_id}")
-async def get_dispatch_status(dispatch_id: str, account=Depends(current_account)) -> Dict[str, Any]:
-    """Get status of a dispatch"""
-    dispatch = dispatches.get(dispatch_id)
-
+def accessible_dispatch(cursor, dispatch_id, account):
+    dispatch = get_dispatch(cursor, dispatch_id)
     if not dispatch or (account["role"] == "driver" and account["ambulance_id"] != dispatch["ambulance_id"]):
         raise HTTPException(status_code=404, detail="Dispatch not found")
-
-    ambulance = find_ambulance(dispatch["ambulance_id"])
-    journey = journeys.get(dispatch_id)
-    tracking = journey_snapshot(journey, time()) if journey else {}
-    return {
-        "dispatch_id": dispatch_id,
-        "status": dispatch.get("status", "en_route"),
-        "ambulance_id": dispatch.get("ambulance_id"),
-        "hospital_name": dispatch.get("hospital_name"),
-        "hospital_address": dispatch.get("hospital_address"),
-        "eta": dispatch.get("eta", "5 minutes"),
-        "whatsapp_sent": dispatch.get("whatsapp_sent", False),
-        "current_location": ambulance["current_location"] if ambulance else None,
-        **tracking,
-        "route": journey["route"].model_dump() if journey else None,
-    }
+    return dispatch
 
 
-@router.post("/{dispatch_id}/send-update", dependencies=[Depends(require_operator)])
-async def send_dispatch_update(dispatch_id: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Send an update message to the ambulance driver via WhatsApp
-
-    Expected data:
-    - update_type: Type of update (e.g., "ROUTE_CHANGE", "PRIORITY_UPDATE")
-    - details: Update details message
-    """
-    dispatch = dispatches.get(dispatch_id)
-
-    if not dispatch:
-        raise HTTPException(status_code=404, detail="Dispatch not found")
-
-    update_type = update_data.get("update_type", "UPDATE")
-    details = update_data.get("details", "")
-
-    if not details:
-        raise HTTPException(
-            status_code=400, detail="Update details are required")
-
-    # Send WhatsApp update
-    whatsapp_result = sms_service.send_emergency_update(
-        driver_phone=dispatch.get("driver_phone"),
-        ambulance_id=dispatch.get("ambulance_id"),
-        update_type=update_type,
-        details=details
-    )
-
-    return {
-        "success": True,
-        "message": "Update sent to driver via WhatsApp",
-        "dispatch_id": dispatch_id,
-        "whatsapp_status": {
-            "sent": whatsapp_result.get("success", False),
-            "message_sid": whatsapp_result.get("message_sid"),
-            "error": whatsapp_result.get("error") if not whatsapp_result.get("success") else None
-        }
-    }
+def dispatch_view(dispatch, now):
+    return {"dispatch_id": dispatch["id"], "ambulance_id": dispatch["ambulance_id"], "emergency_id": dispatch["emergency_id"],
+            "status": "closed" if dispatch["ended_at"] is not None else "en_route",
+            "closed": dispatch["ended_at"] is not None,
+            **{key: dispatch["assignment"][key] for key in ("hospital_name", "hospital_address", "eta")},
+            **(tracking_snapshot(dispatch, now) or {})}
 
 
 @router.get("/")
-async def get_all_dispatches(account=Depends(current_account)) -> Dict[str, Any]:
-    """Get all dispatches"""
-    now = time()
-    records = []
-    for dispatch_id, dispatch in dispatches.items():
-        if account["role"] == "driver":
-            if account["ambulance_id"] != dispatch["ambulance_id"]:
-                continue
-            record = {key: dispatch[key] for key in ("dispatch_id", "ambulance_id", "status", "hospital_name", "eta")}
-        else:
-            record = {**dispatch}
-        if dispatch_id in journeys:
-            record.update(journey_snapshot(journeys[dispatch_id], now))
-        records.append(record)
-    return {"dispatches": records, "total": len(records)}
+def get_all_dispatches(account=Depends(current_account)):
+    with transaction() as cursor:
+        predicate = " WHERE d.ambulance_id = %s" if account["role"] == "driver" else ""
+        params = (account["ambulance_id"],) if predicate else ()
+        cursor.execute(DISPATCH_ROWS + predicate + " ORDER BY d.started_at DESC", params)
+        now = time()
+        records = [dispatch_view(dispatch, now) for dispatch in cursor.fetchall()]
+        return {"dispatches": records, "total": len(records)}
+
+
+@router.get("/{dispatch_id}")
+def get_dispatch_status(dispatch_id: str, account=Depends(current_account)):
+    with transaction() as cursor:
+        dispatch = accessible_dispatch(cursor, dispatch_id, account)
+        return {**dispatch_view(dispatch, time()), "route": dispatch["geometry"]}
+
+
+@router.get("/{dispatch_id}/notification")
+def get_notification(dispatch_id: str, account=Depends(require_operator)):
+    with transaction() as cursor:
+        accessible_dispatch(cursor, dispatch_id, account)
+        return notification_view(notification_for(cursor, dispatch_id))
+
+
+@router.post("/{dispatch_id}/notification/retry", status_code=202)
+def retry_notification(dispatch_id: str, data: RetryRequest, account=Depends(require_operator)):
+    with transaction() as cursor:
+        cursor.execute("SELECT id, ended_at FROM dispatches WHERE id = %s FOR UPDATE", (dispatch_id,))
+        dispatch = cursor.fetchone()
+        if not dispatch:
+            raise HTTPException(status_code=404, detail="Dispatch not found")
+        latest = notification_for(cursor, dispatch_id)
+        if latest and str(latest["id"]) != str(data.attempt_id):
+            return notification_view(latest)
+        if dispatch["ended_at"] is not None or not latest or latest["status"] not in RETRYABLE:
+            raise HTTPException(status_code=409, detail="Only a failed notification for an active dispatch can be retried")
+        record_event(cursor, dispatch_id, "whatsapp_retry", account["id"])
+        return notification_view(enqueue(cursor, dispatch_id))
+
+
+@router.post("/{dispatch_id}/send-update", status_code=202)
+def send_dispatch_update(dispatch_id: str, data: DispatchUpdate, account=Depends(require_operator)):
+    with transaction() as cursor:
+        accessible_dispatch(cursor, dispatch_id, account)
+        attempt = enqueue(cursor, dispatch_id, "update", data.model_dump())
+        return {"success": True, "message": "Update queued for WhatsApp", "dispatch_id": dispatch_id, "whatsapp_status": notification_view(attempt)}
+
+
+@router.post("/whatsapp/callback/{attempt_id}", status_code=204)
+async def whatsapp_callback(attempt_id: UUID, request: Request):
+    url = callback_url(attempt_id)
+    if not url or not sms_service.auth_token or not sms_service.account_sid:
+        raise HTTPException(status_code=503, detail="Twilio status callbacks are not configured")
+    from twilio.request_validator import RequestValidator
+
+    async with request.form() as form:
+        if not RequestValidator(sms_service.auth_token).validate(url, form, request.headers.get("X-Twilio-Signature", "")):
+            raise HTTPException(status_code=403, detail="Invalid Twilio signature")
+        if form.get("AccountSid") != sms_service.account_sid:
+            raise HTTPException(status_code=403, detail="Unexpected Twilio account")
+        sid = form.get("MessageSid")
+        status = form.get("MessageStatus")
+        if not isinstance(sid, str) or not re.fullmatch(r"(?:SM|MM)[0-9a-fA-F]{32}", sid):
+            raise HTTPException(status_code=422, detail="Invalid Twilio message SID")
+        if not isinstance(status, str) or status not in STATUS_ORDER or status in {"pending", "submitting", "unknown"}:
+            return Response(status_code=204)
+        code = form.get("ErrorCode")
+    try:
+        applied = await run_in_threadpool(apply_status, attempt_id, status=status, message_sid=sid, error_code=code)
+    except UniqueViolation:
+        applied = False
+    if not applied:
+        raise HTTPException(status_code=404, detail="Matching notification attempt not found")
+    return Response(status_code=204)
