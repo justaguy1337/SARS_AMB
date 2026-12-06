@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Box,
   Grid,
@@ -47,25 +47,26 @@ import {
   Delete as DeleteIcon,
   Mic,
 } from "@mui/icons-material";
-import Sidebar from "../components/Sidebar";
-import TopNavBar from "../components/TopNavBar";
-import { transcriptionAPI, dispatchAPI, ambulanceAPI } from "../services/api";
+import { transcriptionAPI } from "../services/api";
+import { incidentPin, updateEmergencyRecords, useOperationalEmergencies } from "../services/emergencyRecords";
+import { formatETA, useFleet } from "../services/fleet";
+import { geocodePickup } from "../services/tomtom";
+import OperationsMap from "../components/OperationsMap";
 
 const ActiveEmergencies = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [view, setView] = useState("list");
-  const [emergencies, setEmergencies] = useState([]);
+  const emergencies = useOperationalEmergencies();
+  const { error: fleetError } = useFleet();
   const [filteredEmergencies, setFilteredEmergencies] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [newEmergencyModalOpen, setNewEmergencyModalOpen] = useState(false);
-  const [selectedEmergency, setSelectedEmergency] = useState(null);
-  const [emergencyMap, setEmergencyMap] = useState(null);
-  const [detailMap, setDetailMap] = useState(null);
+  const [selectedEmergencyId, setSelectedEmergencyId] = useState(null);
+  const selectedEmergency = emergencies.find(({ id }) => id === selectedEmergencyId);
+  const [isCreating, setIsCreating] = useState(false);
   const [currentTime, setCurrentTime] = useState(Date.now()); // For real-time updates
 
   // New emergency form state
@@ -89,274 +90,6 @@ const ActiveEmergencies = () => {
   const [transcriptionSuccess, setTranscriptionSuccess] = useState(false);
   const [transcriptionError, setTranscriptionError] = useState(null);
 
-  // Ambulance selection state
-  const [showAmbulanceSelection, setShowAmbulanceSelection] = useState(false);
-  // eslint-disable-next-line no-unused-vars
-  const [availableAmbulances, setAvailableAmbulances] = useState([]);
-  const [ambulanceRoutes, setAmbulanceRoutes] = useState([]);
-  const [selectedAmbulance, setSelectedAmbulance] = useState(null);
-  const [isCalculatingRoutes, setIsCalculatingRoutes] = useState(false);
-  const [routeMap, setRouteMap] = useState(null);
-
-  // Mock data - use useMemo to prevent recreating on every render
-  const mockEmergencies = useMemo(() => {
-    const now = Date.now();
-    return [
-      {
-        id: "EMG-001",
-        type: "Heart Attack",
-        description: "Patient experiencing severe chest pain",
-        priority: "critical",
-        status: "en_route",
-        location: {
-          address: "Connaught Place, New Delhi",
-          latitude: 28.6289,
-          longitude: 77.2065,
-        },
-        timeReported: new Date(now - 1000 * 60 * 15).toISOString(), // 15 min ago from first load
-        victims: 1,
-        assignedAmbulanceId: "AMB-001",
-        timeEstimatedArrival: "5 min",
-        specialRequirements: ["Cardiac Care"],
-      },
-      {
-        id: "EMG-002",
-        type: "Traffic Accident",
-        description: "Multi-vehicle collision on highway",
-        priority: "high",
-        status: "at_scene",
-        location: {
-          address: "India Gate, New Delhi",
-          latitude: 28.6129,
-          longitude: 77.2295,
-        },
-        timeReported: new Date(now - 1000 * 60 * 45).toISOString(), // 45 min ago
-        victims: 3,
-        assignedAmbulanceId: "AMB-002",
-        specialRequirements: ["Trauma Team", "Multiple Units"],
-      },
-      {
-        id: "EMG-003",
-        type: "Respiratory Distress",
-        description: "Difficulty breathing, elderly patient",
-        priority: "high",
-        status: "awaiting_dispatch",
-        location: {
-          address: "Karol Bagh, New Delhi",
-          latitude: 28.6517,
-          longitude: 77.1909,
-        },
-        timeReported: new Date(now - 1000 * 60 * 8).toISOString(), // 8 min ago
-        victims: 1,
-        specialRequirements: ["Respiratory Support"],
-      },
-      {
-        id: "EMG-004",
-        type: "Fall Injury",
-        description: "Elderly patient fell at home",
-        priority: "medium",
-        status: "new",
-        location: {
-          address: "Dwarka, New Delhi",
-          latitude: 28.5921,
-          longitude: 77.046,
-        },
-        timeReported: new Date(now - 1000 * 60 * 5).toISOString(), // 5 min ago
-        victims: 1,
-        specialRequirements: ["Geriatric Care"],
-      },
-      {
-        id: "EMG-005",
-        type: "Minor Injury",
-        description: "Cut requiring stitches",
-        priority: "low",
-        status: "completed",
-        location: {
-          address: "Nehru Place, New Delhi",
-          latitude: 28.5505,
-          longitude: 77.2506,
-        },
-        timeReported: new Date(now - 1000 * 60 * 120).toISOString(), // 2h ago
-        victims: 1,
-        assignedAmbulanceId: "AMB-003",
-      },
-      {
-        id: "EMG-006",
-        type: "Stroke",
-        description: "Patient showing signs of stroke, facial drooping",
-        priority: "critical",
-        status: "new",
-        location: {
-          address: "Vasant Vihar, New Delhi",
-          latitude: 28.5574,
-          longitude: 77.1582,
-        },
-        timeReported: new Date(now - 1000 * 60 * 3).toISOString(), // 3 min ago
-        victims: 1,
-        specialRequirements: ["Stroke Unit", "Immediate Transfer"],
-      },
-      {
-        id: "EMG-007",
-        type: "Fire Accident",
-        description: "Burn injuries from kitchen fire",
-        priority: "high",
-        status: "awaiting_dispatch",
-        location: {
-          address: "Rohini Sector 18, New Delhi",
-          latitude: 28.7418,
-          longitude: 77.1172,
-        },
-        timeReported: new Date(now - 1000 * 60 * 12).toISOString(), // 12 min ago
-        victims: 2,
-        specialRequirements: ["Burn Care", "Intensive Care"],
-      },
-      {
-        id: "EMG-008",
-        type: "Diabetic Emergency",
-        description: "Low blood sugar, patient unconscious",
-        priority: "high",
-        status: "new",
-        location: {
-          address: "Janakpuri, New Delhi",
-          latitude: 28.6219,
-          longitude: 77.0855,
-        },
-        timeReported: new Date(now - 1000 * 60 * 6).toISOString(), // 6 min ago
-        victims: 1,
-        specialRequirements: ["Glucose Administration"],
-      },
-      {
-        id: "EMG-009",
-        type: "Pregnancy Complication",
-        description: "Woman in labor, complications reported",
-        priority: "critical",
-        status: "en_route",
-        location: {
-          address: "Saket, New Delhi",
-          latitude: 28.5244,
-          longitude: 77.2066,
-        },
-        timeReported: new Date(now - 1000 * 60 * 25).toISOString(), // 25 min ago
-        victims: 1,
-        assignedAmbulanceId: "AMB-004",
-        timeEstimatedArrival: "7 min",
-        specialRequirements: ["Obstetric Care", "NICU Ready"],
-      },
-      {
-        id: "EMG-010",
-        type: "Seizure",
-        description: "Patient having continuous seizures",
-        priority: "high",
-        status: "awaiting_dispatch",
-        location: {
-          address: "Lajpat Nagar, New Delhi",
-          latitude: 28.5678,
-          longitude: 77.2431,
-        },
-        timeReported: new Date(now - 1000 * 60 * 10).toISOString(), // 10 min ago
-        victims: 1,
-        specialRequirements: ["Neurological Care"],
-      },
-      {
-        id: "EMG-011",
-        type: "Allergic Reaction",
-        description: "Severe allergic reaction, anaphylaxis suspected",
-        priority: "critical",
-        status: "new",
-        location: {
-          address: "Greater Kailash, New Delhi",
-          latitude: 28.5494,
-          longitude: 77.2426,
-        },
-        timeReported: new Date(now - 1000 * 60 * 2).toISOString(), // 2 min ago
-        victims: 1,
-        specialRequirements: ["EpiPen", "Antihistamines"],
-      },
-      {
-        id: "EMG-012",
-        type: "Assault",
-        description: "Victim of physical assault, multiple injuries",
-        priority: "high",
-        status: "new",
-        location: {
-          address: "Tilak Nagar, New Delhi",
-          latitude: 28.6414,
-          longitude: 77.0952,
-        },
-        timeReported: new Date(now - 1000 * 60 * 7).toISOString(), // 7 min ago
-        victims: 1,
-        specialRequirements: ["Trauma Care", "Police Coordination"],
-      },
-      {
-        id: "EMG-013",
-        type: "Drowning",
-        description: "Child rescued from pool, CPR in progress",
-        priority: "critical",
-        status: "awaiting_dispatch",
-        location: {
-          address: "Chanakyapuri, New Delhi",
-          latitude: 28.5984,
-          longitude: 77.1846,
-        },
-        timeReported: new Date(now - 1000 * 60 * 4).toISOString(), // 4 min ago
-        victims: 1,
-        specialRequirements: ["Pediatric Care", "Ventilator"],
-      },
-      {
-        id: "EMG-014",
-        type: "Drug Overdose",
-        description: "Suspected drug overdose, patient unresponsive",
-        priority: "critical",
-        status: "new",
-        location: {
-          address: "Hauz Khas, New Delhi",
-          latitude: 28.5494,
-          longitude: 77.2001,
-        },
-        timeReported: new Date(now - 1000 * 60 * 9).toISOString(), // 9 min ago
-        victims: 1,
-        specialRequirements: ["Toxicology", "Naloxone"],
-      },
-      {
-        id: "EMG-015",
-        type: "Animal Bite",
-        description: "Dog bite, bleeding profusely",
-        priority: "medium",
-        status: "completed",
-        location: {
-          address: "Rajouri Garden, New Delhi",
-          latitude: 28.6418,
-          longitude: 77.1212,
-        },
-        timeReported: new Date(now - 1000 * 60 * 90).toISOString(), // 1.5h ago
-        victims: 1,
-        assignedAmbulanceId: "AMB-005",
-        specialRequirements: ["Rabies Vaccine"],
-      },
-    ];
-  }, []); // Empty dependency array means this only runs once
-
-  // Load emergencies from localStorage or use mock data
-  useEffect(() => {
-    const savedEmergencies = localStorage.getItem("activeEmergencies");
-    if (savedEmergencies) {
-      const parsed = JSON.parse(savedEmergencies);
-      setEmergencies(parsed);
-      setFilteredEmergencies(parsed);
-    } else {
-      setEmergencies(mockEmergencies);
-      setFilteredEmergencies(mockEmergencies);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Save emergencies to localStorage whenever they change
-  useEffect(() => {
-    if (emergencies.length > 0) {
-      localStorage.setItem("activeEmergencies", JSON.stringify(emergencies));
-    }
-  }, [emergencies]);
-
   // Update time every second for live real-time display
   useEffect(() => {
     const interval = setInterval(() => {
@@ -365,19 +98,6 @@ const ActiveEmergencies = () => {
 
     return () => clearInterval(interval);
   }, []);
-
-  // Handle navigation back from Track page with new emergency
-  useEffect(() => {
-    if (location.state?.newEmergency) {
-      const { newEmergency, message } = location.state;
-      setEmergencies((prev) => [newEmergency, ...prev]);
-      if (message) {
-        alert(message);
-      }
-      // Clear the state
-      window.history.replaceState({}, document.title);
-    }
-  }, [location]);
 
   useEffect(() => {
     let filtered = emergencies;
@@ -403,141 +123,12 @@ const ActiveEmergencies = () => {
     setFilteredEmergencies(filtered);
   }, [searchQuery, statusFilter, priorityFilter, emergencies]);
 
-  useEffect(() => {
-    // Cleanup previous map when switching views
-    if (view !== "map" && emergencyMap) {
-      emergencyMap.remove();
-      setEmergencyMap(null);
-      return;
-    }
-
-    // Initialize map when in map view
-    if (view === "map" && window.tt && filteredEmergencies.length > 0) {
-      // Small delay to ensure container is rendered
-      const timeoutId = setTimeout(() => {
-        const container = document.getElementById("emergencies-map-container");
-        if (!container || emergencyMap) return;
-
-        try {
-          const map = window.tt.map({
-            key: process.env.REACT_APP_TOMTOM_API_KEY,
-            container: "emergencies-map-container",
-            center: [77.209, 28.6139],
-            zoom: 11,
-            style: "tomtom://vector/1/basic-main",
-          });
-
-          map.addControl(new window.tt.NavigationControl());
-          map.addControl(new window.tt.FullscreenControl());
-
-          map.on("load", () => {
-            filteredEmergencies.forEach((emergency) => {
-              const markerColor = getPriorityColor(emergency.priority);
-              const markerElement = document.createElement("div");
-              markerElement.innerHTML = `<div style="background-color: ${markerColor}; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; border: 3px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">!</div>`;
-
-              const popup = new window.tt.Popup({ offset: 35 }).setHTML(`
-                <div style="padding: 10px;">
-                  <h3 style="margin: 0 0 5px 0; font-size: 14px; font-weight: bold;">${
-                    emergency.type
-                  }</h3>
-                  <p style="margin: 0 0 5px 0; font-size: 12px;">${
-                    emergency.description
-                  }</p>
-                  <p style="margin: 0; font-size: 11px; color: #666;"><strong>Priority:</strong> ${
-                    emergency.priority
-                  }</p>
-                  <p style="margin: 0; font-size: 11px; color: #666;"><strong>Status:</strong> ${getStatusText(
-                    emergency.status
-                  )}</p>
-                </div>
-              `);
-
-              new window.tt.Marker({ element: markerElement })
-                .setLngLat([
-                  emergency.location.longitude,
-                  emergency.location.latitude,
-                ])
-                .setPopup(popup)
-                .addTo(map);
-            });
-          });
-
-          setEmergencyMap(map);
-        } catch (error) {
-          console.error("Error initializing TomTom map:", error);
-        }
-      }, 100);
-
-      return () => clearTimeout(timeoutId);
-    }
-  }, [view, filteredEmergencies, emergencyMap]);
-
   const handleViewEmergency = (emergency) => {
-    setSelectedEmergency(emergency);
+    setSelectedEmergencyId(emergency.id);
     setDetailModalOpen(true);
   };
 
-  // Separate useEffect for detail map initialization
-  useEffect(() => {
-    if (detailModalOpen && selectedEmergency && window.tt && !detailMap) {
-      const timeoutId = setTimeout(() => {
-        const container = document.getElementById("detail-map-container");
-        if (!container) return;
-
-        try {
-          const map = window.tt.map({
-            key: process.env.REACT_APP_TOMTOM_API_KEY,
-            container: "detail-map-container",
-            center: [
-              selectedEmergency.location.longitude,
-              selectedEmergency.location.latitude,
-            ],
-            zoom: 14,
-            style: "tomtom://vector/1/basic-main",
-          });
-
-          map.addControl(new window.tt.NavigationControl());
-
-          const markerElement = document.createElement("div");
-          markerElement.innerHTML = `<div style="background-color: ${getPriorityColor(
-            selectedEmergency.priority
-          )}; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; border: 3px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">!</div>`;
-
-          new window.tt.Marker({ element: markerElement })
-            .setLngLat([
-              selectedEmergency.location.longitude,
-              selectedEmergency.location.latitude,
-            ])
-            .addTo(map);
-
-          setDetailMap(map);
-        } catch (error) {
-          console.error("Error initializing detail map:", error);
-        }
-      }, 300);
-
-      return () => clearTimeout(timeoutId);
-    }
-  }, [detailModalOpen, selectedEmergency, detailMap]);
-
-  const handleCloseDetailModal = () => {
-    setDetailModalOpen(false);
-    if (detailMap) {
-      detailMap.remove();
-      setDetailMap(null);
-    }
-  };
-
-  const getPriorityColor = (priority) => {
-    const colors = {
-      critical: "#ef4444",
-      high: "#f97316",
-      medium: "#eab308",
-      low: "#10b981",
-    };
-    return colors[priority] || "#6b7280";
-  };
+  const handleCloseDetailModal = () => setDetailModalOpen(false);
 
   const getPriorityChipColor = (priority) => {
     const colors = {
@@ -575,7 +166,7 @@ const ActiveEmergencies = () => {
     if (
       window.confirm("Are you sure you want to delete this emergency report?")
     ) {
-      setEmergencies((prev) => prev.filter((e) => e.id !== emergencyId));
+      updateEmergencyRecords((prev) => prev.filter((e) => e.id !== emergencyId));
     }
   };
 
@@ -602,7 +193,7 @@ const ActiveEmergencies = () => {
 
   const counts = getCounts();
 
-  const handleCreateEmergency = () => {
+  const handleCreateEmergency = async () => {
     // Validate form
     if (
       !newEmergencyForm.type ||
@@ -623,18 +214,16 @@ const ActiveEmergencies = () => {
       return;
     }
 
-    // Create new emergency
+    setIsCreating(true);
+    const pickup = await geocodePickup(newEmergencyForm.location).catch(() => null);
+    setIsCreating(false);
     const newEmergency = {
       id: `EMG-${Date.now()}`,
       type: newEmergencyForm.type,
       description: newEmergencyForm.description,
       priority: newEmergencyForm.priority,
-      status: "new",
-      location: {
-        address: newEmergencyForm.location || "Location not specified",
-        latitude: 28.6139 + (Math.random() - 0.5) * 0.1,
-        longitude: 77.209 + (Math.random() - 0.5) * 0.1,
-      },
+      status: "awaiting_dispatch",
+      location: pickup || { address: newEmergencyForm.location },
       timeReported: new Date().toISOString(),
       patientName: newEmergencyForm.patientName || "Unknown",
       patientAge: newEmergencyForm.patientAge || null,
@@ -644,7 +233,7 @@ const ActiveEmergencies = () => {
     };
 
     // Add to emergencies list
-    setEmergencies([newEmergency, ...emergencies]);
+    updateEmergencyRecords((previous) => [newEmergency, ...previous]);
 
     // Reset form
     setNewEmergencyForm({
@@ -664,7 +253,7 @@ const ActiveEmergencies = () => {
     setTranscriptionSuccess(false);
     setTranscriptionError(null);
     setNewEmergencyModalOpen(false);
-    alert("Emergency created successfully!");
+    alert("Emergency saved. Assign an ambulance from Active Emergencies when you're ready.");
   };
 
   const handleFormChange = (field, value) => {
@@ -752,12 +341,7 @@ const ActiveEmergencies = () => {
       return;
     }
 
-    if (!newEmergencyForm.location) {
-      const proceed = window.confirm(
-        "Location is not specified. Do you want to continue anyway?"
-      );
-      if (!proceed) return;
-    }
+    if (!newEmergencyForm.location.trim()) return;
 
     // Navigate to Track page with emergency data
     navigate("/track", {
@@ -767,322 +351,9 @@ const ActiveEmergencies = () => {
     });
   };
 
-  const handleCalculateRoutes = async () => {
-    setIsCalculatingRoutes(true);
-
-    // Mock ambulances with locations
-    const mockAmbulances = [
-      {
-        id: "AMB-001",
-        location: { lat: 28.6139, lng: 77.209 },
-        status: "available",
-        crew: 3,
-      },
-      {
-        id: "AMB-002",
-        location: { lat: 28.6189, lng: 77.215 },
-        status: "available",
-        crew: 3,
-      },
-      {
-        id: "AMB-003",
-        location: { lat: 28.6089, lng: 77.2 },
-        status: "available",
-        crew: 2,
-      },
-      {
-        id: "AMB-004",
-        location: { lat: 28.6239, lng: 77.22 },
-        status: "available",
-        crew: 4,
-      },
-      {
-        id: "AMB-005",
-        location: { lat: 28.6039, lng: 77.195 },
-        status: "available",
-        crew: 3,
-      },
-    ];
-
-    setAvailableAmbulances(mockAmbulances);
-
-    // Simulate patient location (in real app, would geocode the address)
-    const patientLocation = { lat: 28.62, lng: 77.21 };
-
-    // Calculate routes for each ambulance
-    const routes = [];
-    const colors = ["#ef4444", "#f97316", "#eab308", "#10b981", "#3b82f6"];
-
-    for (let i = 0; i < mockAmbulances.length; i++) {
-      const ambulance = mockAmbulances[i];
-      // Simulate distance and ETA calculation
-      const distance =
-        Math.sqrt(
-          Math.pow(ambulance.location.lat - patientLocation.lat, 2) +
-            Math.pow(ambulance.location.lng - patientLocation.lng, 2)
-        ) * 100; // Rough distance in km
-
-      const eta = Math.ceil(distance * 2); // Minutes
-
-      routes.push({
-        ambulanceId: ambulance.id,
-        distance: distance.toFixed(2),
-        eta: eta,
-        color: colors[i],
-        path: [
-          [ambulance.location.lng, ambulance.location.lat],
-          [patientLocation.lng, patientLocation.lat],
-        ],
-        crew: ambulance.crew,
-      });
-    }
-
-    // Sort by ETA
-    routes.sort((a, b) => a.eta - b.eta);
-    setAmbulanceRoutes(routes);
-
-    // Use LLM to select best ambulance (simulate with simple logic + best ETA)
-    const bestRoute = routes[0]; // Shortest ETA
-    setSelectedAmbulance(bestRoute);
-
-    // Draw routes on map
-    setTimeout(() => {
-      drawRoutesOnMap(routes, patientLocation);
-      setIsCalculatingRoutes(false);
-    }, 1000);
-  };
-
-  const drawRoutesOnMap = (routes, patientLocation) => {
-    const mapContainer = document.getElementById(
-      "ambulance-route-map-container"
-    );
-    if (!mapContainer || !window.tt) return;
-
-    // Clear existing map
-    if (routeMap) {
-      routeMap.remove();
-    }
-
-    const map = window.tt.map({
-      key: process.env.REACT_APP_TOMTOM_API_KEY,
-      container: "ambulance-route-map-container",
-      center: [patientLocation.lng, patientLocation.lat],
-      zoom: 12,
-    });
-
-    setRouteMap(map);
-
-    // Add patient marker
-    const patientMarker = document.createElement("div");
-    patientMarker.style.cssText = `
-      width: 32px;
-      height: 32px;
-      background-color: #ef4444;
-      border: 3px solid white;
-      border-radius: 50%;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-      animation: pulse 2s infinite;
-    `;
-    patientMarker.textContent = "🚨";
-
-    new window.tt.Marker({ element: patientMarker })
-      .setLngLat([patientLocation.lng, patientLocation.lat])
-      .addTo(map);
-
-    // Draw routes and add ambulance markers
-    routes.forEach((route, index) => {
-      // Add route line
-      map.on("load", () => {
-        map.addLayer({
-          id: `route-${route.ambulanceId}`,
-          type: "line",
-          source: {
-            type: "geojson",
-            data: {
-              type: "Feature",
-              geometry: {
-                type: "LineString",
-                coordinates: route.path,
-              },
-            },
-          },
-          paint: {
-            "line-color": route.color,
-            "line-width":
-              route.ambulanceId === selectedAmbulance?.ambulanceId ? 5 : 3,
-            "line-opacity": 0.8,
-          },
-        });
-      });
-
-      // Add ambulance marker
-      const ambulanceMarker = document.createElement("div");
-      ambulanceMarker.style.cssText = `
-        width: 28px;
-        height: 28px;
-        background-color: ${route.color};
-        border: 3px solid white;
-        border-radius: 50%;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        cursor: pointer;
-      `;
-      ambulanceMarker.textContent = "🚑";
-
-      const marker = new window.tt.Marker({ element: ambulanceMarker })
-        .setLngLat(route.path[0])
-        .addTo(map);
-
-      const popup = new window.tt.Popup({ offset: 35 }).setHTML(
-        `<div style="padding: 8px;">
-          <strong>${route.ambulanceId}</strong><br/>
-          ETA: ${route.eta} min<br/>
-          Distance: ${route.distance} km<br/>
-          Crew: ${route.crew}
-        </div>`
-      );
-      marker.setPopup(popup);
-    });
-  };
-
-  const handleConfirmAmbulance = async () => {
-    if (!selectedAmbulance) {
-      alert("No ambulance selected");
-      return;
-    }
-
-    try {
-      // Fetch ambulance details to get driver phone number
-      const ambulances = await ambulanceAPI.getAllAmbulances();
-      const ambulance = ambulances.find(
-        (amb) => amb.id === selectedAmbulance.ambulanceId // Backend uses "id" field
-      );
-
-      if (!ambulance) {
-        alert(`Ambulance ${selectedAmbulance.ambulanceId} not found in system`);
-        return;
-      }
-
-      // Prepare dispatch data with WhatsApp notification
-      const dispatchData = {
-        ambulance_id: selectedAmbulance.ambulanceId,
-        hospital_name: "AIIMS New Delhi", // Default hospital - you can make this dynamic later
-        hospital_address: "Ansari Nagar, New Delhi, Delhi 110029",
-        driver_phone: ambulance.driver.phone,
-        driver_name: ambulance.driver.name,
-        patient_info: `${newEmergencyForm.patientName || "Unknown Patient"} - ${
-          newEmergencyForm.description
-        }`,
-        eta: selectedAmbulance.eta,
-      };
-
-      // Call dispatch API - this will send WhatsApp message automatically
-      const dispatchResponse = await dispatchAPI.createDispatch(dispatchData);
-
-      // Create emergency with assigned ambulance
-      const newEmergency = {
-        id: `EMG-${Date.now()}`,
-        type: newEmergencyForm.type,
-        description: newEmergencyForm.description,
-        priority: newEmergencyForm.priority,
-        status: "dispatched",
-        location: {
-          address: newEmergencyForm.location || "Location not specified",
-          latitude: 28.62,
-          longitude: 77.21,
-        },
-        timeReported: new Date().toISOString(),
-        patientName: newEmergencyForm.patientName || "Unknown",
-        patientAge: newEmergencyForm.patientAge || null,
-        victims: parseInt(newEmergencyForm.victims) || 1,
-        specialRequirements: newEmergencyForm.specialRequirements,
-        additionalNotes: newEmergencyForm.additionalNotes,
-        assignedAmbulanceId: selectedAmbulance.ambulanceId,
-        timeEstimatedArrival: `${selectedAmbulance.eta} min`,
-        dispatchId: dispatchResponse.dispatch_id,
-      };
-
-      setEmergencies([newEmergency, ...emergencies]);
-
-      // Reset all states
-      setNewEmergencyForm({
-        type: "Medical Emergency",
-        priority: "high",
-        description: "",
-        location: "",
-        patientName: "",
-        patientAge: "",
-        patientPhone: "",
-        victims: 1,
-        specialRequirements: [],
-        additionalNotes: "",
-      });
-
-      setAudioFile(null);
-      setTranscriptionSuccess(false);
-      setTranscriptionError(null);
-      setShowAmbulanceSelection(false);
-      setSelectedAmbulance(null);
-      setAmbulanceRoutes([]);
-      setNewEmergencyModalOpen(false);
-
-      if (routeMap) {
-        routeMap.remove();
-        setRouteMap(null);
-      }
-
-      // Show success message with WhatsApp status
-      const whatsappStatus = dispatchResponse.whatsapp_status;
-      let message = `Emergency created and ${selectedAmbulance.ambulanceId} dispatched! ETA: ${selectedAmbulance.eta} minutes\n\n`;
-
-      if (whatsappStatus.sent) {
-        message += `✅ WhatsApp notification sent to driver ${ambulance.driver.name} (${ambulance.driver.phone})`;
-      } else {
-        message += `⚠️ WhatsApp notification failed: ${
-          whatsappStatus.error || "Unknown error"
-        }`;
-      }
-
-      alert(message);
-    } catch (error) {
-      console.error("Error dispatching ambulance:", error);
-      alert(
-        `Failed to dispatch ambulance: ${
-          error.response?.data?.detail || error.message
-        }`
-      );
-    }
-  };
-
-  // Initialize route map when ambulance selection is shown
-  useEffect(() => {
-    if (showAmbulanceSelection && ambulanceRoutes.length === 0) {
-      handleCalculateRoutes();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAmbulanceSelection]);
-
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#f3f4f6" }}>
-      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
-      <TopNavBar onMenuClick={() => setMobileOpen(true)} />
-
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: { xs: 2, md: 3 },
-          mt: { xs: 8, md: 0 },
-          ml: { md: "260px" },
-        }}
-      >
+    <Box sx={{ minWidth: 0 }}>
+        {fleetError && <Alert severity="warning" sx={{ mb: 2 }}>{fleetError}</Alert>}
         {/* Page Header */}
         <Box
           sx={{
@@ -1114,8 +385,8 @@ const ActiveEmergencies = () => {
 
         {/* Quick Stats */}
         <Grid container spacing={2} sx={{ mb: 3 }}>
-          <Grid item xs={6} sm={3}>
-            <Paper elevation={0} sx={{ p: 2, border: "1px solid #e5e7eb" }}>
+          <Grid size={{ xs: 6, sm: 3 }}>
+            <Paper elevation={0} sx={{ p: 2, border: "1px solid var(--app-border)" }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -1142,8 +413,8 @@ const ActiveEmergencies = () => {
               </Box>
             </Paper>
           </Grid>
-          <Grid item xs={6} sm={3}>
-            <Paper elevation={0} sx={{ p: 2, border: "1px solid #e5e7eb" }}>
+          <Grid size={{ xs: 6, sm: 3 }}>
+            <Paper elevation={0} sx={{ p: 2, border: "1px solid var(--app-border)" }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -1170,8 +441,8 @@ const ActiveEmergencies = () => {
               </Box>
             </Paper>
           </Grid>
-          <Grid item xs={6} sm={3}>
-            <Paper elevation={0} sx={{ p: 2, border: "1px solid #e5e7eb" }}>
+          <Grid size={{ xs: 6, sm: 3 }}>
+            <Paper elevation={0} sx={{ p: 2, border: "1px solid var(--app-border)" }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -1198,8 +469,8 @@ const ActiveEmergencies = () => {
               </Box>
             </Paper>
           </Grid>
-          <Grid item xs={6} sm={3}>
-            <Paper elevation={0} sx={{ p: 2, border: "1px solid #e5e7eb" }}>
+          <Grid size={{ xs: 6, sm: 3 }}>
+            <Paper elevation={0} sx={{ p: 2, border: "1px solid var(--app-border)" }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -1229,7 +500,7 @@ const ActiveEmergencies = () => {
         </Grid>
 
         {/* Filters and View Switcher */}
-        <Paper elevation={0} sx={{ p: 2, border: "1px solid #e5e7eb", mb: 3 }}>
+        <Paper elevation={0} sx={{ p: 2, border: "1px solid var(--app-border)", mb: 3 }}>
           <Box
             display="flex"
             justifyContent="space-between"
@@ -1310,11 +581,11 @@ const ActiveEmergencies = () => {
         {view === "list" && (
           <Paper
             elevation={0}
-            sx={{ border: "1px solid #e5e7eb", overflow: "hidden" }}
+            sx={{ border: "1px solid var(--app-border)", overflow: "hidden" }}
           >
             <TableContainer>
               <Table>
-                <TableHead sx={{ bgcolor: "#f9fafb" }}>
+                <TableHead sx={{ bgcolor: "var(--app-raised)" }}>
                   <TableRow>
                     <TableCell>
                       <Box display="flex" alignItems="center">
@@ -1385,9 +656,10 @@ const ActiveEmergencies = () => {
                       </TableCell>
                       <TableCell>
                         {emergency.assignedAmbulanceId ? (
-                          <Typography variant="body2">
-                            {emergency.assignedAmbulanceId}
-                          </Typography>
+                          <>
+                            <Typography variant="body2">{emergency.assignedAmbulanceId}</Typography>
+                            {emergency.journey?.status === "en_route" && <Typography variant="caption">Pickup ETA {formatETA(emergency.journey.seconds_remaining)}</Typography>}
+                          </>
                         ) : (
                           <Typography variant="caption" color="text.secondary">
                             Not assigned
@@ -1405,7 +677,7 @@ const ActiveEmergencies = () => {
                             <Visibility fontSize="small" />
                           </IconButton>
                           {emergency.assignedAmbulanceId &&
-                            emergency.status !== "completed" && (
+                            emergency.dispatchId && emergency.status !== "completed" && (
                               <IconButton
                                 size="small"
                                 sx={{
@@ -1414,9 +686,7 @@ const ActiveEmergencies = () => {
                                   "&:hover": { bgcolor: "#2563eb" },
                                 }}
                                 onClick={() =>
-                                  navigate("/live-tracking", {
-                                    state: { emergency },
-                                  })
+                                  navigate(`/live-tracking/${emergency.dispatchId}`)
                                 }
                                 title="Track on Map"
                               >
@@ -1427,7 +697,8 @@ const ActiveEmergencies = () => {
                             <IconButton
                               size="small"
                               color="error"
-                              title="No Ambulance Assigned"
+                              title="Assign ambulance"
+                              onClick={() => navigate("/track", { state: { emergencyData: emergency } })}
                             >
                               <LocalShipping fontSize="small" />
                             </IconButton>
@@ -1436,6 +707,7 @@ const ActiveEmergencies = () => {
                             size="small"
                             color="error"
                             onClick={() => handleDeleteEmergency(emergency.id)}
+                            disabled={emergency.journey?.status === "en_route"}
                             title="Delete Emergency"
                           >
                             <DeleteIcon fontSize="small" />
@@ -1452,7 +724,7 @@ const ActiveEmergencies = () => {
                 p: 2,
                 display: "flex",
                 justifyContent: "space-between",
-                borderTop: "1px solid #e5e7eb",
+                borderTop: "1px solid var(--app-border)",
               }}
             >
               <Typography variant="body2" color="text.secondary">
@@ -1467,12 +739,9 @@ const ActiveEmergencies = () => {
         {view === "map" && (
           <Paper
             elevation={0}
-            sx={{ border: "1px solid #e5e7eb", overflow: "hidden" }}
+            sx={{ border: "1px solid var(--app-border)", overflow: "hidden" }}
           >
-            <Box
-              id="emergencies-map-container"
-              sx={{ width: "100%", height: "70vh", bgcolor: "#f5f5f5" }}
-            />
+            <OperationsMap label="Emergency incidents" height="70vh" points={filteredEmergencies.map(incidentPin)} />
           </Paper>
         )}
 
@@ -1504,7 +773,7 @@ const ActiveEmergencies = () => {
                   <Box
                     sx={{
                       p: 2,
-                      borderBottom: "1px solid #e5e7eb",
+                      borderBottom: "1px solid var(--app-border)",
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
@@ -1543,7 +812,7 @@ const ActiveEmergencies = () => {
                     </Typography>
 
                     <Grid container spacing={2} mb={3}>
-                      <Grid item xs={6}>
+                      <Grid size={{ xs: 6 }}>
                         <Typography variant="caption" color="text.secondary">
                           STATUS
                         </Typography>
@@ -1551,7 +820,7 @@ const ActiveEmergencies = () => {
                           {getStatusText(selectedEmergency.status)}
                         </Typography>
                       </Grid>
-                      <Grid item xs={6}>
+                      <Grid size={{ xs: 6 }}>
                         <Typography variant="caption" color="text.secondary">
                           LOCATION
                         </Typography>
@@ -1559,7 +828,7 @@ const ActiveEmergencies = () => {
                           {selectedEmergency.location.address}
                         </Typography>
                       </Grid>
-                      <Grid item xs={6}>
+                      <Grid size={{ xs: 6 }}>
                         <Typography variant="caption" color="text.secondary">
                           REPORTED
                         </Typography>
@@ -1572,7 +841,7 @@ const ActiveEmergencies = () => {
                           {timeSince(selectedEmergency.timeReported)}
                         </Typography>
                       </Grid>
-                      <Grid item xs={6}>
+                      <Grid size={{ xs: 6 }}>
                         <Typography variant="caption" color="text.secondary">
                           VICTIMS
                         </Typography>
@@ -1616,7 +885,7 @@ const ActiveEmergencies = () => {
                         <Typography variant="caption" color="text.secondary">
                           ASSIGNED AMBULANCE
                         </Typography>
-                        <Card sx={{ mt: 1, bgcolor: "#eff6ff" }}>
+                        <Card sx={{ mt: 1, bgcolor: "var(--app-raised)" }}>
                           <CardContent>
                             <Box display="flex" alignItems="center">
                               <Box
@@ -1642,8 +911,7 @@ const ActiveEmergencies = () => {
                                   color="text.secondary"
                                 >
                                   ETA:{" "}
-                                  {selectedEmergency.timeEstimatedArrival ||
-                                    "N/A"}
+                                  {selectedEmergency.journey ? formatETA(selectedEmergency.journey.seconds_remaining) : selectedEmergency.timeEstimatedArrival || "—"}
                                 </Typography>
                               </Box>
                             </Box>
@@ -1678,22 +946,13 @@ const ActiveEmergencies = () => {
                       </Box>
                     )}
 
-                    <Box
-                      id="detail-map-container"
-                      sx={{
-                        width: "100%",
-                        height: 200,
-                        borderRadius: 1,
-                        overflow: "hidden",
-                        bgcolor: "#f5f5f5",
-                      }}
-                    />
+                    <OperationsMap label="Pickup location" height={240} points={[incidentPin(selectedEmergency)]} />
                   </Box>
                   <Box
                     sx={{
                       p: 2,
-                      borderTop: "1px solid #e5e7eb",
-                      bgcolor: "#f9fafb",
+                      borderTop: "1px solid var(--app-border)",
+                      bgcolor: "var(--app-raised)",
                       display: "flex",
                       justifyContent: "flex-end",
                       gap: 1,
@@ -1742,7 +1001,7 @@ const ActiveEmergencies = () => {
               <Box
                 sx={{
                   p: 2,
-                  borderBottom: "1px solid #e5e7eb",
+                  borderBottom: "1px solid var(--app-border)",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
@@ -1767,7 +1026,7 @@ const ActiveEmergencies = () => {
                     mb: 3,
                     border: "2px dashed #cbd5e0",
                     borderRadius: 2,
-                    bgcolor: "#f8fafc",
+                    bgcolor: "var(--app-raised)",
                     textAlign: "center",
                   }}
                 >
@@ -1874,7 +1133,7 @@ const ActiveEmergencies = () => {
 
                 {/* Form Fields */}
                 <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <FormControl fullWidth size="small">
                       <InputLabel>Emergency Type</InputLabel>
                       <Select
@@ -1913,7 +1172,7 @@ const ActiveEmergencies = () => {
                       </Select>
                     </FormControl>
                   </Grid>
-                  <Grid item xs={12} sm={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <FormControl fullWidth size="small">
                       <InputLabel>Priority</InputLabel>
                       <Select
@@ -1930,7 +1189,7 @@ const ActiveEmergencies = () => {
                       </Select>
                     </FormControl>
                   </Grid>
-                  <Grid item xs={12} sm={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField
                       fullWidth
                       size="small"
@@ -1942,7 +1201,7 @@ const ActiveEmergencies = () => {
                       placeholder="Enter patient name"
                     />
                   </Grid>
-                  <Grid item xs={12} sm={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField
                       fullWidth
                       size="small"
@@ -1956,7 +1215,7 @@ const ActiveEmergencies = () => {
                       inputProps={{ min: 0, max: 150 }}
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       fullWidth
                       size="small"
@@ -1968,7 +1227,7 @@ const ActiveEmergencies = () => {
                       placeholder="Enter patient phone number"
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       fullWidth
                       multiline
@@ -1983,7 +1242,7 @@ const ActiveEmergencies = () => {
                       required
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       fullWidth
                       size="small"
@@ -1996,7 +1255,7 @@ const ActiveEmergencies = () => {
                       required
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       fullWidth
                       size="small"
@@ -2009,7 +1268,7 @@ const ActiveEmergencies = () => {
                       inputProps={{ min: 1 }}
                     />
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <FormControl fullWidth size="small" sx={{ width: "100%" }}>
                       <InputLabel>Special Requirements</InputLabel>
                       <Select
@@ -2057,7 +1316,7 @@ const ActiveEmergencies = () => {
                       </Select>
                     </FormControl>
                   </Grid>
-                  <Grid item xs={12}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       fullWidth
                       multiline
@@ -2076,8 +1335,8 @@ const ActiveEmergencies = () => {
               <Box
                 sx={{
                   p: 2,
-                  borderTop: "1px solid #e5e7eb",
-                  bgcolor: "#f9fafb",
+                  borderTop: "1px solid var(--app-border)",
+                  bgcolor: "var(--app-raised)",
                   display: "flex",
                   justifyContent: "space-between",
                   gap: 1,
@@ -2087,198 +1346,32 @@ const ActiveEmergencies = () => {
                   variant="outlined"
                   onClick={() => {
                     setNewEmergencyModalOpen(false);
-                    setShowAmbulanceSelection(false);
-                    setAmbulanceRoutes([]);
-                    setSelectedAmbulance(null);
                   }}
                 >
                   Cancel
                 </Button>
-                <Box sx={{ display: "flex", gap: 1 }}>
-                  {!showAmbulanceSelection ? (
-                    <>
-                      <Button
-                        variant="outlined"
-                        color="primary"
-                        startIcon={<LocalShipping />}
-                        onClick={handlePickAmbulance}
-                        disabled={
-                          !newEmergencyForm.location ||
-                          !newEmergencyForm.description
-                        }
-                      >
-                        Pick Ambulance
-                      </Button>
-                      <Button
-                        variant="contained"
-                        color="error"
-                        onClick={handleCreateEmergency}
-                        disabled={
-                          !newEmergencyForm.location ||
-                          !newEmergencyForm.description
-                        }
-                      >
-                        Create Without Dispatch
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant="contained"
-                      color="success"
-                      onClick={handleConfirmAmbulance}
-                      disabled={!selectedAmbulance}
-                    >
-                      Confirm & Dispatch {selectedAmbulance?.ambulanceId || ""}
-                    </Button>
-                  )}
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <Button
+                    variant="outlined"
+                    onClick={handleCreateEmergency}
+                    disabled={isCreating || !newEmergencyForm.location || !newEmergencyForm.description}
+                  >
+                    Save for later
+                  </Button>
+                  <Button
+                    variant="contained"
+                    startIcon={<LocalShipping />}
+                    onClick={handlePickAmbulance}
+                    disabled={isCreating || !newEmergencyForm.location || !newEmergencyForm.description}
+                  >
+                    Review ambulance routes
+                  </Button>
                 </Box>
               </Box>
 
-              {/* Ambulance Selection View */}
-              {showAmbulanceSelection && (
-                <Box
-                  sx={{
-                    borderTop: "2px solid #e5e7eb",
-                    p: 3,
-                    bgcolor: "#f9fafb",
-                  }}
-                >
-                  <Typography variant="h6" fontWeight={600} gutterBottom>
-                    Ambulance Route Calculation
-                  </Typography>
-
-                  {isCalculatingRoutes ? (
-                    <Box sx={{ textAlign: "center", py: 4 }}>
-                      <LinearProgress sx={{ mb: 2 }} />
-                      <Typography variant="body2" color="text.secondary">
-                        Calculating optimal routes from all available
-                        ambulances...
-                      </Typography>
-                    </Box>
-                  ) : (
-                    <>
-                      {/* Map with Routes */}
-                      <Paper
-                        elevation={0}
-                        sx={{
-                          mb: 3,
-                          border: "1px solid #e5e7eb",
-                          overflow: "hidden",
-                          borderRadius: 2,
-                        }}
-                      >
-                        <Box
-                          id="ambulance-route-map-container"
-                          sx={{
-                            width: "100%",
-                            height: 400,
-                            bgcolor: "#e5e7eb",
-                          }}
-                        />
-                      </Paper>
-
-                      {/* Route Details */}
-                      {ambulanceRoutes.length > 0 && (
-                        <Box>
-                          <Typography
-                            variant="subtitle2"
-                            fontWeight={600}
-                            gutterBottom
-                          >
-                            Available Ambulances (Sorted by ETA)
-                          </Typography>
-                          <Alert severity="info" sx={{ mb: 2 }}>
-                            AI Recommendation:{" "}
-                            <strong>{selectedAmbulance?.ambulanceId}</strong>{" "}
-                            has the shortest ETA of{" "}
-                            <strong>{selectedAmbulance?.eta} minutes</strong>{" "}
-                            and is best suited for this emergency.
-                          </Alert>
-                          <Grid container spacing={2}>
-                            {ambulanceRoutes.map((route, index) => (
-                              <Grid
-                                item
-                                xs={12}
-                                sm={6}
-                                md={4}
-                                key={route.ambulanceId}
-                              >
-                                <Card
-                                  sx={{
-                                    cursor: "pointer",
-                                    border:
-                                      selectedAmbulance?.ambulanceId ===
-                                      route.ambulanceId
-                                        ? `3px solid ${route.color}`
-                                        : "1px solid #e5e7eb",
-                                    bgcolor:
-                                      selectedAmbulance?.ambulanceId ===
-                                      route.ambulanceId
-                                        ? "#f0fdf4"
-                                        : "white",
-                                  }}
-                                  onClick={() => setSelectedAmbulance(route)}
-                                >
-                                  <CardContent>
-                                    <Box
-                                      display="flex"
-                                      alignItems="center"
-                                      mb={1}
-                                    >
-                                      <Box
-                                        sx={{
-                                          width: 12,
-                                          height: 12,
-                                          borderRadius: "50%",
-                                          bgcolor: route.color,
-                                          mr: 1,
-                                        }}
-                                      />
-                                      <Typography variant="h6" fontWeight={600}>
-                                        {route.ambulanceId}
-                                      </Typography>
-                                      {index === 0 && (
-                                        <Chip
-                                          label="Best"
-                                          size="small"
-                                          color="success"
-                                          sx={{ ml: "auto" }}
-                                        />
-                                      )}
-                                    </Box>
-                                    <Typography
-                                      variant="body2"
-                                      color="text.secondary"
-                                    >
-                                      ETA: <strong>{route.eta} min</strong>
-                                    </Typography>
-                                    <Typography
-                                      variant="body2"
-                                      color="text.secondary"
-                                    >
-                                      Distance: {route.distance} km
-                                    </Typography>
-                                    <Typography
-                                      variant="body2"
-                                      color="text.secondary"
-                                    >
-                                      Crew: {route.crew} members
-                                    </Typography>
-                                  </CardContent>
-                                </Card>
-                              </Grid>
-                            ))}
-                          </Grid>
-                        </Box>
-                      )}
-                    </>
-                  )}
-                </Box>
-              )}
             </Box>
           </Fade>
         </Modal>
-      </Box>
     </Box>
   );
 };

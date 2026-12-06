@@ -5,14 +5,31 @@
 
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = process.env.REACT_APP_API_URL || `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:8000/api`;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+export const sessionExpiredEvent = 'sars-session-expired';
+apiClient.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401 && !error.config?.url?.startsWith('/auth/')) {
+    window.dispatchEvent(new Event(sessionExpiredEvent));
+  }
+  return Promise.reject(error);
+});
+
+export const authAPI = {
+  me: async () => (await apiClient.get('/auth/me', { timeout: 5000 })).data,
+  login: async (data) => (await apiClient.post('/auth/login', data)).data,
+  register: async (data) => (await apiClient.post('/auth/register', data)).data,
+  logout: async () => apiClient.post('/auth/logout'),
+  assignDriver: async (email, ambulanceId) => (await apiClient.put('/auth/driver-assignment', { email, ambulance_id: ambulanceId })).data,
+};
 
 // Transcription API
 export const transcriptionAPI = {
@@ -40,7 +57,12 @@ export const ambulanceAPI = {
    * Get all available ambulances
    */
   getAllAmbulances: async () => {
-    const response = await apiClient.get('/ambulances');
+    const response = await apiClient.get('/ambulances/', { timeout: 5000 });
+    return response.data;
+  },
+
+  createAmbulance: async (ambulance) => {
+    const response = await apiClient.post('/ambulances/', ambulance);
     return response.data;
   },
 
@@ -75,7 +97,7 @@ export const dispatchAPI = {
    * Create new dispatch
    */
   createDispatch: async (dispatchData) => {
-    const response = await apiClient.post('/dispatch', dispatchData);
+    const response = await apiClient.post('/dispatch/', dispatchData);
     return response.data;
   },
 
@@ -170,7 +192,7 @@ export const trackingAPI = {
   },
 };
 
-export default {
+const api = {
   transcriptionAPI,
   ambulanceAPI,
   dispatchAPI,
@@ -178,3 +200,5 @@ export default {
   agencyAPI,
   trackingAPI,
 };
+
+export default api;

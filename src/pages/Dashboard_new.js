@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Box,
   Grid,
@@ -10,7 +10,6 @@ import {
   Chip,
 } from '@mui/material';
 import {
-  LocalHospital,
   Speed,
   Warning,
   CheckCircle,
@@ -19,8 +18,6 @@ import {
   LocalShipping,
   Emergency,
 } from '@mui/icons-material';
-import Sidebar from '../components/Sidebar';
-import TopNavBar from '../components/TopNavBar';
 import { Line } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
@@ -40,7 +37,6 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, T
  * Overview dashboard showing system status and statistics
  */
 const Dashboard = () => {
-  const [mobileOpen, setMobileOpen] = useState(false);
 
   // Mock data for dashboard
   const stats = {
@@ -91,23 +87,7 @@ const Dashboard = () => {
   };
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#f3f4f6' }}>
-      {/* Sidebar Navigation */}
-      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
-      
-      {/* Top Mobile Nav */}
-      <TopNavBar onMenuClick={() => setMobileOpen(true)} />
-
-      {/* Main Content */}
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: { xs: 2, md: 3 },
-          mt: { xs: 8, md: 0 },
-          ml: { md: '260px' },
-        }}
-      >
+    <Box sx={{ minWidth: 0 }}>
         {/* Page Header */}
         <Box sx={{ mb: 3 }}>
           <Typography variant="h4" fontWeight="bold" color="text.primary">
@@ -120,8 +100,8 @@ const Dashboard = () => {
 
         <Grid container spacing={3}>
           {/* Active Ambulances */}
-          <Grid item xs={12} sm={6} md={3}>
-            <Card elevation={0} sx={{ border: '1px solid #e5e7eb' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={0} sx={{ border: '1px solid var(--app-border)' }}>
               <CardContent>
                 <Box display="flex" alignItems="center" justifyContent="space-between">
                   <Box>
@@ -156,8 +136,8 @@ const Dashboard = () => {
           </Grid>
 
           {/* Active Emergencies */}
-          <Grid item xs={12} sm={6} md={3}>
-            <Card elevation={0} sx={{ border: '1px solid #e5e7eb' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={0} sx={{ border: '1px solid var(--app-border)' }}>
               <CardContent>
                 <Box display="flex" alignItems="center" justifyContent="space-between">
                   <Box>
@@ -190,8 +170,8 @@ const Dashboard = () => {
           </Grid>
 
           {/* Average Response Time */}
-          <Grid item xs={12} sm={6} md={3}>
-            <Card elevation={0} sx={{ border: '1px solid #e5e7eb' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={0} sx={{ border: '1px solid var(--app-border)' }}>
               <CardContent>
                 <Box display="flex" alignItems="center" justifyContent="space-between">
                   <Box>
@@ -227,8 +207,8 @@ const Dashboard = () => {
           </Grid>
 
           {/* System Status */}
-          <Grid item xs={12} sm={6} md={3}>
-            <Card elevation={0} sx={{ border: '1px solid #e5e7eb' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={0} sx={{ border: '1px solid var(--app-border)' }}>
               <CardContent>
                 <Box display="flex" alignItems="center" justifyContent="space-between">
                   <Box>
@@ -264,8 +244,8 @@ const Dashboard = () => {
           </Grid>
 
           {/* Response Time Trend Chart */}
-          <Grid item xs={12} md={8}>
-            <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb', height: '100%' }}>
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)', height: '100%' }}>
               <Typography variant="h6" fontWeight={600} gutterBottom>
                 Response Time Trend
               </Typography>
@@ -279,11 +259,11 @@ const Dashboard = () => {
           </Grid>
 
           {/* Traffic & Weather */}
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Grid container spacing={2}>
               {/* Traffic Prediction */}
-              <Grid item xs={12}>
-                <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb' }}>
+              <Grid size={{ xs: 12 }}>
+                <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)' }}>
                   <Box display="flex" alignItems="center" mb={2}>
                     <Warning sx={{ color: '#f59e0b', mr: 1 }} />
                     <Typography variant="h6" fontWeight={600}>
@@ -305,7 +285,7 @@ const Dashboard = () => {
                       sx={{
                         height: 8,
                         borderRadius: 4,
-                        bgcolor: '#e5e7eb',
+                        bgcolor: 'var(--app-raised)',
                         '& .MuiLinearProgress-bar': {
                           bgcolor: stats.trafficIndex > 70 ? '#f59e0b' : '#10b981',
                         },
@@ -319,8 +299,8 @@ const Dashboard = () => {
               </Grid>
 
               {/* Weather */}
-              <Grid item xs={12}>
-                <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb' }}>
+              <Grid size={{ xs: 12 }}>
+                <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)' }}>
                   <Box display="flex" alignItems="center" mb={2}>
                     <Cloud sx={{ color: '#3b82f6', mr: 1 }} />
                     <Typography variant="h6" fontWeight={600}>
@@ -359,8 +339,8 @@ const Dashboard = () => {
           </Grid>
 
           {/* Recent Activity */}
-          <Grid item xs={12}>
-            <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb' }}>
+          <Grid size={{ xs: 12 }}>
+            <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)' }}>
               <Typography variant="h6" fontWeight={600} gutterBottom>
                 Recent Activity
               </Typography>
@@ -402,7 +382,6 @@ const Dashboard = () => {
             </Paper>
           </Grid>
         </Grid>
-      </Box>
     </Box>
   );
 };

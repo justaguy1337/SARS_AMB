@@ -1,7 +1,34 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Dict, Any
+from time import time
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+from services.accounts import current_account, require_operator
+from services.journeys import Latitude, Longitude, journey_snapshot
 
 router = APIRouter()
+active_journeys = {}
+
+
+class AmbulanceLocation(BaseModel):
+    latitude: Latitude
+    longitude: Longitude
+    address: str = Field(min_length=1)
+
+
+class AmbulanceDriver(BaseModel):
+    name: str = Field(min_length=1)
+    phone: str = Field(pattern=r"^\+[1-9][0-9]{6,14}$")
+
+
+class NewAmbulance(BaseModel):
+    vehicle_number: str = Field(min_length=1)
+    type: str = Field(min_length=1)
+    status: str = "available"
+    current_location: AmbulanceLocation
+    driver: AmbulanceDriver
+    equipment: list[str] = Field(default_factory=list)
 
 # Mock ambulance data
 mock_ambulances = [
@@ -88,28 +115,82 @@ mock_ambulances = [
 ]
 
 
+def find_ambulance(ambulance_id):
+    return next((ambulance for ambulance in mock_ambulances if ambulance["id"] == ambulance_id), None)
+
+
+def fleet_snapshot(ambulance, now):
+    journey = active_journeys.get(ambulance["id"])
+    if journey is None:
+        return ambulance
+    tracking = journey_snapshot(journey, now)
+    return {
+        **ambulance,
+        "status": tracking["status"],
+        "current_location": tracking["current_location"],
+        "journey": tracking,
+    }
+
+
 @router.get("/")
-async def get_all_ambulances() -> List[Dict[str, Any]]:
+async def get_all_ambulances(account=Depends(current_account)) -> List[Dict[str, Any]]:
     """Get all ambulances with their current status and location"""
-    return mock_ambulances
+    now = time()
+    if account["role"] == "driver":
+        ambulance = find_ambulance(account["ambulance_id"])
+        return [driver_snapshot(ambulance, now)] if ambulance else []
+    return [fleet_snapshot(ambulance, now) for ambulance in mock_ambulances]
 
 
-@router.get("/{ambulance_id}")
-async def get_ambulance(ambulance_id: str) -> Dict[str, Any]:
-    """Get specific ambulance details"""
-    ambulance = next(
-        (amb for amb in mock_ambulances if amb["id"] == ambulance_id), None)
-    if not ambulance:
-        raise HTTPException(status_code=404, detail="Ambulance not found")
+@router.post("/", status_code=201, dependencies=[Depends(require_operator)])
+async def create_ambulance(data: NewAmbulance):
+    if data.status not in {"available", "maintenance", "out_of_service"}:
+        raise HTTPException(status_code=422, detail="Invalid starting status")
+    number = data.vehicle_number.strip().upper()
+    if not number or not data.driver.name.strip() or not data.current_location.address.strip():
+        raise HTTPException(status_code=422, detail="Vehicle, driver, and location are required")
+    if any(ambulance["vehicle_number"] == number for ambulance in mock_ambulances):
+        raise HTTPException(status_code=409, detail="This vehicle number is already registered")
+    ambulance = {**data.model_dump(), "id": f"AMB-{uuid4().hex[:8].upper()}", "vehicle_number": number}
+    mock_ambulances.append(ambulance)
     return ambulance
 
 
-@router.put("/{ambulance_id}/status")
+def driver_snapshot(ambulance, now):
+    fields = {"id", "type", "status", "current_location", "journey"}
+    return {key: value for key, value in fleet_snapshot(ambulance, now).items() if key in fields}
+
+
+@router.get("/{ambulance_id}")
+async def get_ambulance(ambulance_id: str, account=Depends(current_account)) -> Dict[str, Any]:
+    """Get specific ambulance details"""
+    ambulance = find_ambulance(ambulance_id)
+    if not ambulance or (account["role"] == "driver" and account["ambulance_id"] != ambulance_id):
+        raise HTTPException(status_code=404, detail="Ambulance not found")
+    return driver_snapshot(ambulance, time()) if account["role"] == "driver" else fleet_snapshot(ambulance, time())
+
+
+@router.put("/{ambulance_id}/status", dependencies=[Depends(require_operator)])
 async def update_ambulance_status(ambulance_id: str, status: Dict[str, str]) -> Dict[str, Any]:
     """Update ambulance status"""
+    ambulance = find_ambulance(ambulance_id)
+    if not ambulance:
+        raise HTTPException(status_code=404, detail="Ambulance not found")
+    new_status = status.get("status")
+    if new_status not in {"available", "en_route", "at_scene", "maintenance", "out_of_service"}:
+        raise HTTPException(status_code=400, detail="Invalid ambulance status")
+    journey = active_journeys.pop(ambulance_id, None)
+    if journey is not None:
+        journey["ended_at"] = time()
+        snapshot = journey_snapshot(journey, journey["ended_at"])
+        ambulance["last_journey"] = snapshot
+        ambulance["current_location"] = {**snapshot["current_location"]}
+        if snapshot["status"] == "cancelled":
+            ambulance["current_location"]["address"] = "Last simulated position"
+    ambulance["status"] = new_status
     return {
         "success": True,
         "message": f"Ambulance {ambulance_id} status updated",
         "ambulance_id": ambulance_id,
-        "new_status": status.get("status")
+        "new_status": new_status
     }

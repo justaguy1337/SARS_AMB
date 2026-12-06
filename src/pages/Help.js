@@ -11,7 +11,6 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   InputAdornment,
 } from '@mui/material';
 import {
@@ -25,11 +24,8 @@ import {
   Chat,
   Description,
 } from '@mui/icons-material';
-import Sidebar from '../components/Sidebar';
-import TopNavBar from '../components/TopNavBar';
 
 const Help = () => {
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expanded, setExpanded] = useState('panel1');
 
@@ -107,19 +103,7 @@ const Help = () => {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#f3f4f6' }}>
-      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
-      <TopNavBar onMenuClick={() => setMobileOpen(true)} />
-
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: { xs: 2, md: 3 },
-          mt: { xs: 8, md: 0 },
-          ml: { md: '260px' },
-        }}
-      >
+    <Box sx={{ minWidth: 0 }}>
         <Box sx={{ mb: 3 }}>
           <Typography variant="h4" fontWeight="bold" color="text.primary">
             Help & Support
@@ -131,7 +115,7 @@ const Help = () => {
 
         {/* Quick Access Cards */}
         <Grid container spacing={3} sx={{ mb: 4 }}>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card
               sx={{
                 cursor: 'pointer',
@@ -165,7 +149,7 @@ const Help = () => {
               </CardContent>
             </Card>
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card
               sx={{
                 cursor: 'pointer',
@@ -199,7 +183,7 @@ const Help = () => {
               </CardContent>
             </Card>
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card
               sx={{
                 cursor: 'pointer',
@@ -233,7 +217,7 @@ const Help = () => {
               </CardContent>
             </Card>
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <Card
               sx={{
                 cursor: 'pointer',
@@ -270,12 +254,12 @@ const Help = () => {
         </Grid>
 
         {/* Contact Information */}
-        <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb', mb: 4 }}>
+        <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)', mb: 4 }}>
           <Typography variant="h6" fontWeight={600} gutterBottom>
             Contact Support
           </Typography>
           <Grid container spacing={3}>
-            <Grid item xs={12} md={4}>
+            <Grid size={{ xs: 12, md: 4 }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -301,7 +285,7 @@ const Help = () => {
                 </Box>
               </Box>
             </Grid>
-            <Grid item xs={12} md={4}>
+            <Grid size={{ xs: 12, md: 4 }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -327,7 +311,7 @@ const Help = () => {
                 </Box>
               </Box>
             </Grid>
-            <Grid item xs={12} md={4}>
+            <Grid size={{ xs: 12, md: 4 }}>
               <Box display="flex" alignItems="center">
                 <Box
                   sx={{
@@ -357,7 +341,7 @@ const Help = () => {
         </Paper>
 
         {/* FAQ Section */}
-        <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb' }}>
+        <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)' }}>
           <Typography variant="h6" fontWeight={600} gutterBottom>
             Frequently Asked Questions
           </Typography>
@@ -388,7 +372,7 @@ const Help = () => {
                 onChange={handleChange(faq.id)}
                 sx={{
                   mb: 1,
-                  border: '1px solid #e5e7eb',
+                  border: '1px solid var(--app-border)',
                   '&:before': { display: 'none' },
                   boxShadow: 'none',
                 }}
@@ -414,12 +398,12 @@ const Help = () => {
         </Paper>
 
         {/* Additional Resources */}
-        <Paper elevation={0} sx={{ p: 3, border: '1px solid #e5e7eb', mt: 3 }}>
+        <Paper elevation={0} sx={{ p: 3, border: '1px solid var(--app-border)', mt: 3 }}>
           <Typography variant="h6" fontWeight={600} gutterBottom>
             Additional Resources
           </Typography>
           <Grid container spacing={2}>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Button
                 fullWidth
                 variant="outlined"
@@ -429,7 +413,7 @@ const Help = () => {
                 User Manual (PDF)
               </Button>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Button
                 fullWidth
                 variant="outlined"
@@ -439,7 +423,7 @@ const Help = () => {
                 Training Videos
               </Button>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Button
                 fullWidth
                 variant="outlined"
@@ -449,7 +433,7 @@ const Help = () => {
                 API Documentation
               </Button>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Button
                 fullWidth
                 variant="outlined"
@@ -461,7 +445,6 @@ const Help = () => {
             </Grid>
           </Grid>
         </Paper>
-      </Box>
     </Box>
   );
 };

@@ -1,14 +1,36 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Dict, Any
+from time import time
+from uuid import uuid4
+
+from pydantic import ValidationError
+from routers.ambulances import active_journeys, find_ambulance
+from services.accounts import current_account, require_operator
+from services.journeys import JourneyRoute, distance_between, journey_snapshot, start_journey
 from services.sms_service import sms_service
 
 router = APIRouter()
 
 # In-memory storage for dispatches (replace with database in production)
 dispatches = {}
+journeys = {}
 
 
-@router.post("/")
+def dispatch_response(dispatch):
+    return {
+        "success": True,
+        "message": "Ambulance dispatched successfully",
+        **{field: dispatch[field] for field in ("dispatch_id", "ambulance_id", "emergency_id", "hospital_name", "eta")},
+        "whatsapp_status": {
+            "sent": dispatch["whatsapp_sent"],
+            "message_sid": dispatch["whatsapp_sid"],
+            "status": dispatch.get("whatsapp_status_at_submission"),
+            "error": dispatch["whatsapp_error"],
+        },
+    }
+
+
+@router.post("/", dependencies=[Depends(require_operator)])
 async def dispatch_ambulance(dispatch_data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Dispatch an ambulance to an emergency location via WhatsApp
@@ -26,6 +48,7 @@ async def dispatch_ambulance(dispatch_data: Dict[str, Any]) -> Dict[str, Any]:
     hospital_name = dispatch_data.get("hospital_name")
     hospital_address = dispatch_data.get("hospital_address")
     driver_phone = dispatch_data.get("driver_phone")
+    emergency_id = dispatch_data.get("emergency_id")
 
     # Validate required fields
     if not all([ambulance_id, hospital_name, hospital_address, driver_phone]):
@@ -34,8 +57,36 @@ async def dispatch_ambulance(dispatch_data: Dict[str, Any]) -> Dict[str, Any]:
             detail="Missing required fields: ambulance_id, hospital_name, hospital_address, driver_phone"
         )
 
-    # Generate dispatch ID
-    dispatch_id = f"DSP-{len(dispatches) + 1:03d}"
+    ambulance = find_ambulance(ambulance_id)
+    route = None
+    address = dispatch_data.get("destination_address")
+    if dispatch_data.get("journey_route") is not None:
+        if not ambulance:
+            raise HTTPException(status_code=404, detail="Ambulance not found")
+        if not emergency_id or not isinstance(address, str) or not address.strip():
+            raise HTTPException(status_code=422, detail="Emergency ID and pickup address are required for tracking")
+        for dispatch in dispatches.values():
+            if dispatch["emergency_id"] == emergency_id:
+                if dispatch["ambulance_id"] != ambulance_id:
+                    raise HTTPException(status_code=409, detail="This emergency is already assigned to another ambulance")
+                return dispatch_response(dispatch)
+        try:
+            route = JourneyRoute.model_validate(dispatch_data["journey_route"])
+        except ValidationError as error:
+            raise HTTPException(status_code=422, detail="Invalid dispatch route geometry or duration") from error
+        location = ambulance["current_location"]
+        origin = (location["longitude"], location["latitude"])
+        if distance_between(origin, route.coordinates[0]) > 300:
+            raise HTTPException(status_code=409, detail="Ambulance position changed. Recalculate routes before dispatching.")
+    if ambulance and (ambulance["status"] != "available" or ambulance_id in active_journeys):
+        raise HTTPException(status_code=409, detail="This ambulance is no longer available")
+
+    dispatch_id = f"DSP-{uuid4().hex[:12].upper()}"
+    eta = f"{(route.duration_seconds + 59) // 60} minutes" if route else dispatch_data.get("eta", "8 minutes")
+    notification_eta = eta
+    if route:
+        minutes, seconds = divmod(route.duration_seconds, 60)
+        notification_eta = f"{minutes} minutes {seconds} seconds to pickup"
 
     # Send WhatsApp notification
     whatsapp_result = sms_service.send_hospital_assignment(
@@ -44,51 +95,48 @@ async def dispatch_ambulance(dispatch_data: Dict[str, Any]) -> Dict[str, Any]:
         hospital_name=hospital_name,
         hospital_address=hospital_address,
         patient_info=dispatch_data.get("patient_info"),
-        eta=dispatch_data.get("eta", "8 minutes")
+        eta=notification_eta,
+        driver_name=ambulance["driver"]["name"] if ambulance else dispatch_data.get("driver_name"),
     )
 
     # Store dispatch information
     dispatches[dispatch_id] = {
         "dispatch_id": dispatch_id,
         "ambulance_id": ambulance_id,
-        "emergency_id": dispatch_data.get("emergency_id"),
+        "emergency_id": emergency_id,
         "hospital_name": hospital_name,
         "hospital_address": hospital_address,
         "driver_phone": driver_phone,
         "patient_info": dispatch_data.get("patient_info"),
-        "eta": dispatch_data.get("eta", "8 minutes"),
+        "eta": eta,
         "status": "dispatched",
         "whatsapp_sent": whatsapp_result.get("success", False),
         "whatsapp_sid": whatsapp_result.get("message_sid"),
+        "whatsapp_status_at_submission": whatsapp_result.get("status"),
         "whatsapp_error": whatsapp_result.get("error")
     }
 
-    response = {
-        "success": True,
-        "message": "Ambulance dispatched successfully",
-        "dispatch_id": dispatch_id,
-        "ambulance_id": ambulance_id,
-        "emergency_id": dispatch_data.get("emergency_id"),
-        "hospital_name": hospital_name,
-        "eta": dispatch_data.get("eta", "8 minutes"),
-        "whatsapp_status": {
-            "sent": whatsapp_result.get("success", False),
-            "message_sid": whatsapp_result.get("message_sid"),
-            "error": whatsapp_result.get("error") if not whatsapp_result.get("success") else None
-        }
-    }
+    if route is not None:
+        journey = start_journey(route, dispatch_id, emergency_id, address)
+        journeys[dispatch_id] = journey
+        active_journeys[ambulance_id] = journey
+    elif ambulance:
+        ambulance["status"] = "en_route"
 
-    return response
+    return dispatch_response(dispatches[dispatch_id])
 
 
 @router.get("/{dispatch_id}")
-async def get_dispatch_status(dispatch_id: str) -> Dict[str, Any]:
+async def get_dispatch_status(dispatch_id: str, account=Depends(current_account)) -> Dict[str, Any]:
     """Get status of a dispatch"""
     dispatch = dispatches.get(dispatch_id)
 
-    if not dispatch:
+    if not dispatch or (account["role"] == "driver" and account["ambulance_id"] != dispatch["ambulance_id"]):
         raise HTTPException(status_code=404, detail="Dispatch not found")
 
+    ambulance = find_ambulance(dispatch["ambulance_id"])
+    journey = journeys.get(dispatch_id)
+    tracking = journey_snapshot(journey, time()) if journey else {}
     return {
         "dispatch_id": dispatch_id,
         "status": dispatch.get("status", "en_route"),
@@ -97,14 +145,13 @@ async def get_dispatch_status(dispatch_id: str) -> Dict[str, Any]:
         "hospital_address": dispatch.get("hospital_address"),
         "eta": dispatch.get("eta", "5 minutes"),
         "whatsapp_sent": dispatch.get("whatsapp_sent", False),
-        "current_location": {
-            "latitude": 28.6139,
-            "longitude": 77.2090
-        }
+        "current_location": ambulance["current_location"] if ambulance else None,
+        **tracking,
+        "route": journey["route"].model_dump() if journey else None,
     }
 
 
-@router.post("/{dispatch_id}/send-update")
+@router.post("/{dispatch_id}/send-update", dependencies=[Depends(require_operator)])
 async def send_dispatch_update(dispatch_id: str, update_data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Send an update message to the ambulance driver via WhatsApp
@@ -146,9 +193,18 @@ async def send_dispatch_update(dispatch_id: str, update_data: Dict[str, Any]) ->
 
 
 @router.get("/")
-async def get_all_dispatches() -> Dict[str, Any]:
+async def get_all_dispatches(account=Depends(current_account)) -> Dict[str, Any]:
     """Get all dispatches"""
-    return {
-        "dispatches": list(dispatches.values()),
-        "total": len(dispatches)
-    }
+    now = time()
+    records = []
+    for dispatch_id, dispatch in dispatches.items():
+        if account["role"] == "driver":
+            if account["ambulance_id"] != dispatch["ambulance_id"]:
+                continue
+            record = {key: dispatch[key] for key in ("dispatch_id", "ambulance_id", "status", "hospital_name", "eta")}
+        else:
+            record = {**dispatch}
+        if dispatch_id in journeys:
+            record.update(journey_snapshot(journeys[dispatch_id], now))
+        records.append(record)
+    return {"dispatches": records, "total": len(records)}

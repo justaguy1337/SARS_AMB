@@ -6,8 +6,6 @@ import {
   Typography,
   Button,
   TextField,
-  Card,
-  CardContent,
   IconButton,
   Menu,
   MenuItem,
@@ -37,8 +35,7 @@ import {
   Filler,
 } from "chart.js";
 import { Line, Bar, Pie, Doughnut } from "react-chartjs-2";
-import Sidebar from "../components/Sidebar";
-import TopNavBar from "../components/TopNavBar";
+import { fleetColors, statusLabels, useFleet } from "../services/fleet";
 
 // Register ChartJS components
 ChartJS.register(
@@ -55,7 +52,7 @@ ChartJS.register(
 );
 
 const Analytics = () => {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { fleet, error: fleetError } = useFleet();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [anchorEl, setAnchorEl] = useState(null);
@@ -218,10 +215,9 @@ const Analytics = () => {
       color: "#ef4444",
     },
     {
-      title: "Ambulance Utilization",
-      value: "78.3%",
-      change: "5% from last month",
-      trend: "up",
+      title: "Ambulances on assignment",
+      value: fleet.length ? `${fleet.filter(({ journey }) => journey).length} of ${fleet.length}` : "—",
+      change: fleetError ? "Latest available fleet data" : "Current fleet status",
       icon: <DirectionsCar />,
       color: "#10b981",
     },
@@ -326,18 +322,13 @@ const Analytics = () => {
     ],
   };
 
-  // Ambulance Status Doughnut Chart Data
+  const fleetStatuses = Object.keys(fleetColors);
   const ambulanceStatusData = {
-    labels: ["Available", "En Route", "At Scene", "Out of Service"],
+    labels: fleetStatuses.map((status) => statusLabels[status]),
     datasets: [
       {
-        data: [22, 15, 8, 3],
-        backgroundColor: [
-          "rgba(16, 185, 129, 0.7)",
-          "rgba(59, 130, 246, 0.7)",
-          "rgba(245, 158, 11, 0.7)",
-          "rgba(107, 114, 128, 0.7)",
-        ],
+        data: fleetStatuses.map((status) => fleet.filter((ambulance) => ambulance.status === status).length),
+        backgroundColor: fleetStatuses.map((status) => fleetColors[status]),
         borderColor: "white",
         borderWidth: 2,
       },
@@ -417,19 +408,7 @@ const Analytics = () => {
   };
 
   return (
-    <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#f3f4f6" }}>
-      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
-      <TopNavBar onMenuClick={() => setMobileOpen(true)} />
-
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: { xs: 2, md: 3 },
-          mt: { xs: 8, md: 0 },
-          ml: { md: "260px" },
-        }}
-      >
+    <Box sx={{ minWidth: 0 }}>
         {/* Page Header */}
         <Box
           sx={{
@@ -496,12 +475,12 @@ const Analytics = () => {
         {/* Summary Metrics */}
         <Grid container spacing={3} sx={{ mb: 3 }}>
           {summaryMetrics.map((metric, index) => (
-            <Grid item xs={12} sm={6} lg={3} key={index}>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }} key={index}>
               <Paper
                 elevation={0}
                 sx={{
                   p: 2.5,
-                  border: "1px solid #e5e7eb",
+                  border: "1px solid var(--app-border)",
                   transition: "all 0.3s ease",
                   "&:hover": {
                     transform: "translateY(-5px)",
@@ -579,10 +558,10 @@ const Analytics = () => {
         {/* Charts Row 1 */}
         <Grid container spacing={3} sx={{ mb: 3 }}>
           {/* Emergency Types Chart */}
-          <Grid item xs={12} lg={6}>
+          <Grid size={{ xs: 12, lg: 6 }}>
             <Paper
               elevation={0}
-              sx={{ p: 3, border: "1px solid #e5e7eb", height: 400 }}
+              sx={{ p: 3, border: "1px solid var(--app-border)", height: 400 }}
             >
               <Box
                 display="flex"
@@ -604,10 +583,10 @@ const Analytics = () => {
           </Grid>
 
           {/* Response Time Trend Chart */}
-          <Grid item xs={12} lg={6}>
+          <Grid size={{ xs: 12, lg: 6 }}>
             <Paper
               elevation={0}
-              sx={{ p: 3, border: "1px solid #e5e7eb", height: 400 }}
+              sx={{ p: 3, border: "1px solid var(--app-border)", height: 400 }}
             >
               <Box
                 display="flex"
@@ -632,8 +611,8 @@ const Analytics = () => {
         {/* Charts Row 2 */}
         <Grid container spacing={3} sx={{ mb: 3 }}>
           {/* Emergency Heatmap */}
-          <Grid item xs={12} lg={6}>
-            <Paper elevation={0} sx={{ p: 3, border: "1px solid #e5e7eb" }}>
+          <Grid size={{ xs: 12, lg: 6 }}>
+            <Paper elevation={0} sx={{ p: 3, border: "1px solid var(--app-border)" }}>
               <Box
                 display="flex"
                 justifyContent="space-between"
@@ -654,17 +633,17 @@ const Analytics = () => {
                   height: "400px",
                   borderRadius: 1,
                   overflow: "hidden",
-                  bgcolor: "#f5f5f5",
+                  bgcolor: "var(--app-raised)",
                 }}
               />
             </Paper>
           </Grid>
 
           {/* Response Time by District */}
-          <Grid item xs={12} lg={6}>
+          <Grid size={{ xs: 12, lg: 6 }}>
             <Paper
               elevation={0}
-              sx={{ p: 3, border: "1px solid #e5e7eb", height: 500 }}
+              sx={{ p: 3, border: "1px solid var(--app-border)", height: 500 }}
             >
               <Box
                 display="flex"
@@ -692,10 +671,10 @@ const Analytics = () => {
         {/* Charts Row 3 */}
         <Grid container spacing={3}>
           {/* Ambulance Fleet Status */}
-          <Grid item xs={12} lg={4}>
+          <Grid size={{ xs: 12, lg: 4 }}>
             <Paper
               elevation={0}
-              sx={{ p: 3, border: "1px solid #e5e7eb", height: 400 }}
+              sx={{ p: 3, border: "1px solid var(--app-border)", height: 400 }}
             >
               <Typography variant="h6" fontWeight={600} gutterBottom>
                 Ambulance Fleet Status
@@ -705,15 +684,16 @@ const Analytics = () => {
                   data={ambulanceStatusData}
                   options={doughnutChartOptions}
                 />
+                {fleetError && <Typography variant="caption" color="text.secondary">{fleetError}</Typography>}
               </Box>
             </Paper>
           </Grid>
 
           {/* Daily Emergency Trend */}
-          <Grid item xs={12} lg={8}>
+          <Grid size={{ xs: 12, lg: 8 }}>
             <Paper
               elevation={0}
-              sx={{ p: 3, border: "1px solid #e5e7eb", height: 400 }}
+              sx={{ p: 3, border: "1px solid var(--app-border)", height: 400 }}
             >
               <Box
                 display="flex"
@@ -774,7 +754,6 @@ const Analytics = () => {
           <MenuItem onClick={handleMenuClose}>View Details</MenuItem>
           <MenuItem onClick={handleMenuClose}>Export Data</MenuItem>
         </Menu>
-      </Box>
     </Box>
   );
 };

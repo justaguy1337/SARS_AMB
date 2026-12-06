@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 from typing import Optional
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
-load_dotenv()
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(ENV_FILE)
 
 
 class WhatsAppService:
@@ -10,8 +12,6 @@ class WhatsAppService:
         """Initialize Twilio client for WhatsApp messaging"""
         self.account_sid = os.getenv("TWILIO_ACCOUNT_SID")
         self.auth_token = os.getenv("TWILIO_AUTH_TOKEN")
-        self.whatsapp_number = os.getenv(
-            "TWILIO_WHATSAPP_NUMBER", "whatsapp:+14155238886")
 
         # Check if Twilio is configured
         self.is_configured = all([
@@ -33,6 +33,12 @@ class WhatsAppService:
             print("⚠️ Twilio not configured. WhatsApp notifications will be disabled.")
             print("   Set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in .env file")
             self.client = None
+
+    @property
+    def whatsapp_number(self):
+        # Use the local sender setting even when a reload worker inherited an older value.
+        configured = dotenv_values(ENV_FILE).get("TWILIO_WHATSAPP_NUMBER")
+        return (configured or os.getenv("TWILIO_WHATSAPP_NUMBER") or "whatsapp:+14155238886").strip()
 
     def send_hospital_assignment(
         self,
@@ -108,6 +114,8 @@ class WhatsAppService:
             # Send WhatsApp message to ADMIN NUMBER instead of driver
             # All messages go to +917483588380
             admin_number = "whatsapp:+917483588380"
+            if self.whatsapp_number.strip().lower() == admin_number:
+                return {"success": False, "error": "Set TWILIO_WHATSAPP_NUMBER to a Twilio WhatsApp sender different from the recipient."}
 
             message = self.client.messages.create(
                 body=message_body,
@@ -156,6 +164,9 @@ class WhatsAppService:
             # Format: whatsapp:+1234567890
             to_number = f"whatsapp:{phone_number}" if not phone_number.startswith(
                 "whatsapp:") else phone_number
+
+            if self.whatsapp_number.strip().lower() == to_number.strip().lower():
+                return {"success": False, "error": "The Twilio WhatsApp sender and recipient must be different."}
 
             msg = self.client.messages.create(
                 body=message,

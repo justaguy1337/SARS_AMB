@@ -1,158 +1,87 @@
-import React from 'react';
-import {
-  AppBar,
-  Toolbar,
-  IconButton,
-  Typography,
-  InputBase,
-  Badge,
-  Box,
-  Avatar,
-  Menu,
-  MenuItem,
-} from '@mui/material';
-import {
-  Menu as MenuIcon,
-  Search,
-  Notifications,
-  AccountCircle,
-  Settings,
-  Logout,
-} from '@mui/icons-material';
-import { alpha, styled } from '@mui/material/styles';
+import { useEffect, useState } from 'react';
+import { Alert, Dialog, DialogContent, DialogTitle, List, ListItemButton, ListItemIcon, ListItemText, Snackbar, TextField } from '@mui/material';
+import { DarkModeOutlined, LightModeOutlined, LogoutOutlined, Menu, Search } from '@mui/icons-material';
+import { Link } from 'react-router-dom';
+import { roleLabels } from './Sidebar';
+import { accountError, useAuth } from '../services/auth';
 
-const SearchBox = styled('div')(({ theme }) => ({
-  position: 'relative',
-  borderRadius: theme.shape.borderRadius,
-  backgroundColor: alpha(theme.palette.common.black, 0.05),
-  '&:hover': {
-    backgroundColor: alpha(theme.palette.common.black, 0.08),
-  },
-  marginRight: theme.spacing(2),
-  marginLeft: 0,
-  width: '100%',
-  [theme.breakpoints.up('sm')]: {
-    marginLeft: theme.spacing(3),
-    width: 'auto',
-  },
-}));
+export default function TopNavBar({ title, links, account, mode, onToggleMode, onMenuClick }) {
+  const { signOut } = useAuth();
+  const [error, setError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const matches = links.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+  const themeLabel = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
-const SearchIconWrapper = styled('div')(({ theme }) => ({
-  padding: theme.spacing(0, 2),
-  height: '100%',
-  position: 'absolute',
-  pointerEvents: 'none',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-}));
+  useEffect(() => {
+    const handleShortcut = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setQuery('');
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
-const StyledInputBase = styled(InputBase)(({ theme }) => ({
-  color: 'inherit',
-  '& .MuiInputBase-input': {
-    padding: theme.spacing(1, 1, 1, 0),
-    paddingLeft: `calc(1em + ${theme.spacing(4)})`,
-    transition: theme.transitions.create('width'),
-    width: '100%',
-    [theme.breakpoints.up('md')]: {
-      width: '40ch',
-    },
-  },
-}));
-
-const TopNavBar = ({ onMenuClick }) => {
-  const [anchorEl, setAnchorEl] = React.useState(null);
-
-  const handleProfileMenuOpen = (event) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleMenuClose = () => {
-    setAnchorEl(null);
-  };
+  async function logout() {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } catch (failure) {
+      setError(accountError(failure));
+      setSigningOut(false);
+    }
+  }
 
   return (
-    <AppBar
-      position="fixed"
-      sx={{
-        bgcolor: 'white',
-        color: 'text.primary',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-        zIndex: (theme) => theme.zIndex.drawer + 1,
-        display: { md: 'none' },
-      }}
-    >
-      <Toolbar>
-        <IconButton
-          color="inherit"
-          aria-label="open drawer"
-          edge="start"
-          onClick={onMenuClick}
-          sx={{ mr: 2 }}
-        >
-          <MenuIcon />
-        </IconButton>
-
-        <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1, display: { xs: 'none', sm: 'block' } }}>
-          SARS
-        </Typography>
-
-        <SearchBox sx={{ display: { xs: 'none', sm: 'flex' } }}>
-          <SearchIconWrapper>
-            <Search />
-          </SearchIconWrapper>
-          <StyledInputBase
-            placeholder="Search emergencies, ambulances..."
-            inputProps={{ 'aria-label': 'search' }}
-          />
-        </SearchBox>
-
-        <Box sx={{ flexGrow: 1 }} />
-
-        <IconButton size="large" color="inherit">
-          <Badge badgeContent={4} color="error">
-            <Notifications />
-          </Badge>
-        </IconButton>
-
-        <IconButton
-          size="large"
-          edge="end"
-          aria-label="account of current user"
-          aria-haspopup="true"
-          onClick={handleProfileMenuOpen}
-          color="inherit"
-        >
-          <Avatar sx={{ width: 32, height: 32, bgcolor: '#3b82f6' }}>A</Avatar>
-        </IconButton>
-
-        <Menu
-          anchorEl={anchorEl}
-          anchorOrigin={{
-            vertical: 'bottom',
-            horizontal: 'right',
-          }}
-          keepMounted
-          transformOrigin={{
-            vertical: 'top',
-            horizontal: 'right',
-          }}
-          open={Boolean(anchorEl)}
-          onClose={handleMenuClose}
-        >
-          <MenuItem onClick={handleMenuClose}>
-            <AccountCircle sx={{ mr: 1 }} /> Profile
-          </MenuItem>
-          <MenuItem onClick={handleMenuClose}>
-            <Settings sx={{ mr: 1 }} /> Settings
-          </MenuItem>
-          <MenuItem onClick={handleMenuClose}>
-            <Logout sx={{ mr: 1 }} /> Logout
-          </MenuItem>
-        </Menu>
-      </Toolbar>
-    </AppBar>
+    <header className="app-topbar">
+      <div className="app-topbar-inner">
+        <div className="app-topbar-title">
+          {onMenuClick && (
+            <button className="shell-button shell-icon" type="button" aria-label="Open navigation" onClick={onMenuClick}>
+              <Menu fontSize="small" />
+            </button>
+          )}
+          <div><span>SARS</span><h1>{title}</h1></div>
+        </div>
+        <div className="app-topbar-actions">
+          <button className="shell-button shell-search" type="button" aria-label="Search pages" onClick={() => {
+            setQuery('');
+            setSearchOpen(true);
+          }}>
+            <Search fontSize="small" /><span>Search pages</span><kbd>Ctrl K</kbd>
+          </button>
+          <button className="shell-button shell-icon" type="button" aria-label={themeLabel} title={themeLabel} onClick={onToggleMode}>
+            {mode === 'dark' ? <LightModeOutlined fontSize="small" /> : <DarkModeOutlined fontSize="small" />}
+          </button>
+          <Link to="/settings" className="app-role-badge" title={account.name}>{roleLabels[account.role]}</Link>
+          <button className="shell-button shell-icon" type="button" aria-label="Sign out" title="Sign out" onClick={logout} disabled={signingOut}>
+            <LogoutOutlined fontSize="small" />
+          </button>
+        </div>
+      </div>
+      <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} fullWidth maxWidth="xs" aria-labelledby="search-pages-title">
+        <DialogTitle id="search-pages-title">Search pages</DialogTitle>
+        <DialogContent>
+          <TextField autoFocus fullWidth size="small" label="Page name" value={query}
+            onChange={(event) => setQuery(event.target.value)} sx={{ mt: 1 }} />
+          <List aria-label="Matching pages">
+            {matches.map(({ label, path, icon: Icon }) => (
+              <ListItemButton key={path} component={Link} to={path} onClick={() => setSearchOpen(false)}>
+                <ListItemIcon><Icon fontSize="small" /></ListItemIcon>
+                <ListItemText primary={label} />
+              </ListItemButton>
+            ))}
+            {matches.length === 0 && <ListItemText primary="No matching pages" />}
+          </List>
+        </DialogContent>
+      </Dialog>
+      <Snackbar open={Boolean(error)} onClose={() => setError('')} autoHideDuration={6000}>
+        <Alert severity="error" onClose={() => setError('')}>{error}</Alert>
+      </Snackbar>
+    </header>
   );
-};
-
-export default TopNavBar;
+}
