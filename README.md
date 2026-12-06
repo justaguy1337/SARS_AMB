@@ -9,9 +9,9 @@ Requires Node.js with npm and Python 3.11 or later. From the repository root, st
 ```powershell
 python -m venv .venv
 .\venv\Scripts\activate.bat
+pip install -r requirements.txt
 
 cd backend
-pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
