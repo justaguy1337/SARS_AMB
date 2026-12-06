@@ -64,7 +64,7 @@ body {
 }
 
 .app-nav-link svg { flex-shrink: 0; }
-.app-nav-link[aria-current='page'] { border-color: var(--app-text); color: var(--app-text); }
+.app-nav-link[aria-current='page'] { border-color: var(--app-text); background: var(--app-raised); color: var(--app-text); }
 .app-nav-link:hover { background: var(--app-raised); color: var(--app-text); }
 .app-shell--collapsed .app-navigation { padding-inline: 8px; }
 .app-sidebar-footer { padding: 12px; border-top: 1px solid var(--app-border); }
@@ -126,15 +126,23 @@ body {
 .operations-map { position: relative; background: var(--app-raised); }
 .operations-map-canvas { width: 100%; height: 100%; }
 .operations-map-message { position: absolute; inset: 0; display: grid; place-items: center; color: var(--app-secondary); pointer-events: none; }
-.operations-map .mapboxgl-popup-content, .operations-map .maplibregl-popup-content { color: #171717; }
+.operations-map :is(.mapboxgl-popup-content, .maplibregl-popup-content) {
+  background: var(--app-panel);
+  color: var(--app-text);
+}
+.operations-map :is(.mapboxgl-popup-anchor-top, .mapboxgl-popup-anchor-top-left, .mapboxgl-popup-anchor-top-right, .maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) > :is(.mapboxgl-popup-tip, .maplibregl-popup-tip) { border-bottom-color: var(--app-panel); }
+.operations-map :is(.mapboxgl-popup-anchor-bottom, .mapboxgl-popup-anchor-bottom-left, .mapboxgl-popup-anchor-bottom-right, .maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) > :is(.mapboxgl-popup-tip, .maplibregl-popup-tip) { border-top-color: var(--app-panel); }
+.operations-map :is(.mapboxgl-popup-anchor-left, .maplibregl-popup-anchor-left) > :is(.mapboxgl-popup-tip, .maplibregl-popup-tip) { border-right-color: var(--app-panel); }
+.operations-map :is(.mapboxgl-popup-anchor-right, .maplibregl-popup-anchor-right) > :is(.mapboxgl-popup-tip, .maplibregl-popup-tip) { border-left-color: var(--app-panel); }
+.operations-map :is(.mapboxgl-popup-close-button, .maplibregl-popup-close-button) { color: inherit; }
 .operations-pin {
   display: grid;
   width: 30px;
   height: 30px;
   place-items: center;
-  background: #111;
-  color: #fff;
-  border: 2px solid var(--pin-color, #fff);
+  background: var(--app-panel);
+  color: var(--app-text);
+  border: 2px solid var(--pin-color, var(--app-text));
   border-radius: 7px;
   box-shadow: 0 1px 5px rgb(0 0 0 / 45%);
 }

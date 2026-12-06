@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, LinearProgress, Paper, Stack, Typography } from '@mui/material';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import OperationsMap from '../components/OperationsMap';
+import DispatchNotification from '../components/DispatchNotification';
 import { dispatchAPI } from '../services/api';
 import { coordinatesOf, fleetColors, formatETA, statusLabels, useFleet } from '../services/fleet';
 
 export default function LiveTracking() {
   const { dispatchId } = useParams();
   const { state } = useLocation();
+  const { role } = useOutletContext();
   const id = dispatchId || state?.emergency?.dispatchId;
   const { fleet, loading, error } = useFleet();
   const vehicle = id && fleet.find(({ journey }) => journey?.dispatch_id === id);
@@ -50,7 +52,8 @@ export default function LiveTracking() {
     return <Alert severity="error" action={<Button component={Link} to="/live-tracking">View dispatches</Button>}>Tracking information is unavailable for this dispatch.</Alert>;
   }
   if (detail?.dispatch_id !== id) return <LinearProgress aria-label="Loading route" />;
-  if (!detail.route) return <Alert severity="info">This dispatch has no recorded road route.</Alert>;
+  const notification = role !== 'driver' && <DispatchNotification key={id} id={id} initial={state?.notification} closed={detail.closed} />;
+  if (!detail.route) return <Stack spacing={2}>{notification}<Alert severity="info">This dispatch has no recorded road route.</Alert></Stack>;
 
   const journey = vehicle?.journey ?? detail;
   const arrived = journey.status === 'at_scene';
@@ -65,9 +68,6 @@ export default function LiveTracking() {
     selected: true,
     color: '#2563eb',
   }] : [];
-  const notification = state?.notification;
-  const confirmedDelivery = ['delivered', 'read'].includes(notification?.status);
-  const failedDelivery = ['failed', 'undelivered', 'canceled'].includes(notification?.status);
 
   return (
     <Stack spacing={3}>
@@ -78,12 +78,7 @@ export default function LiveTracking() {
         </div>
         <Button component={Link} to="/live-tracking">All tracked dispatches</Button>
       </Stack>
-      {notification && <Alert severity={confirmedDelivery ? 'success' : notification.sent && !failedDelivery ? 'info' : 'warning'}>
-        {confirmedDelivery ? 'WhatsApp delivery confirmed.' : failedDelivery ? `Twilio reported WhatsApp status: ${notification.status}.` :
-          notification.sent ? 'Twilio accepted the WhatsApp message. Delivery is pending confirmation.' :
-            `Dispatch recorded. WhatsApp was not submitted${notification.error ? `: ${notification.error}` : '.'}`}
-        {notification.message_sid && <> Message reference: {notification.message_sid}</>}
-      </Alert>}
+      {notification}
       {error && <Alert severity="warning">{error}</Alert>}
       <section className="dashboard-metrics" aria-label="Journey metrics">
         <div className="dashboard-metric"><span className="dashboard-metric-label">Pickup ETA</span><span className="dashboard-metric-value">{cancelled ? '—' : formatETA(journey.seconds_remaining)}</span></div>

@@ -20,8 +20,14 @@ TWILIO_WHATSAPP_NUMBER=whatsapp:+14155238886
 
 1. Sign in as a Dispatcher or Admin.
 2. Open **Active Emergencies**, enter the incident, and choose **Review ambulance routes**. Dispatch now or let the five-second countdown run.
-3. Check the notice on **Dispatch Tracking**. **Twilio accepted** means Twilio created the message. Use the message reference in Twilio Console **Monitor → Logs → Messaging** to see its final status and any error code. [Twilio message statuses](https://www.twilio.com/docs/messaging/api/message-resource)
-4. If WhatsApp fails, the dispatch remains recorded. Check the message log before retrying to avoid a duplicate dispatch or notification.
+3. Check the notice on **Dispatch Tracking**. The app shows when the notification is queued, when Twilio accepts it, and whether delivery is confirmed once a status callback arrives. The message reference is also searchable in Twilio Console under **Monitor → Logs → Messaging**. [Twilio message statuses](https://www.twilio.com/docs/messaging/api/message-resource)
+4. If Twilio confirms a failure, choose **Retry WhatsApp** on the existing active dispatch. This creates a new notification attempt for that dispatch. If submission is marked **unknown**, check the Twilio log first. The app blocks resends for ambiguous submissions to avoid duplicate messages.
+
+## Enable delivery callbacks
+
+Set `SARS_TWILIO_CALLBACK_BASE_URL` in `backend/.env` to the exact public HTTPS URL ending in `/api/dispatch/whatsapp/callback`. SARS adds the notification attempt ID to that URL and passes it to Twilio when sending. If the URL is unset, Twilio Console remains the place to check final delivery. The backend verifies the Twilio signature and account before updating the attempt. [Twilio webhook security](https://www.twilio.com/docs/usage/security)
+
+For dispatch assignments outside the WhatsApp conversation window, set `SARS_TWILIO_ASSIGNMENT_CONTENT_SID` to an approved template on your Twilio account. The template must use `{{1}}` for the ambulance ID, `{{2}}` for the hospital name, `{{3}}` for the hospital address, and `{{4}}` for the pickup ETA. [Twilio template guidance](https://www.twilio.com/docs/api/errors/63016)
 
 ## Troubleshooting
 

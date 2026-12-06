@@ -3,7 +3,7 @@ import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@m
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import OperationsMap from '../components/OperationsMap';
 import { ambulanceAPI, dispatchAPI } from '../services/api';
-import { updateEmergencyRecords } from '../services/emergencyRecords';
+import { useEmergencies } from '../services/emergencyRecords';
 import { coordinatesOf, formatETA, useFleet } from '../services/fleet';
 import { geocodePickup, getRoadRoute } from '../services/tomtom';
 
@@ -11,13 +11,15 @@ const routeColors = ['#2563eb', '#a855f7', '#168054', '#d97706', '#dc5268'];
 const autoDispatchSeconds = 5;
 
 export default function Track() {
-  const { state } = useLocation();
+  const { state, key } = useLocation();
   const emergency = state?.emergencyData;
   const preferredAmbulanceId = state?.ambulanceId;
   const hospital = state?.hospital;
   const navigate = useNavigate();
   const { refresh } = useFleet();
-  const emergencyId = useRef(emergency?.id || `EMG-${crypto.randomUUID()}`);
+  const { refresh: refreshEmergencies } = useEmergencies();
+  const requestId = state?.dispatchRequestId ?? `dispatch:${emergency?.id ?? 'new'}:${key}`;
+  const emergencyId = emergency?.id ?? `EMG-${requestId}`;
   const sending = useRef(false);
   const [options, setOptions] = useState(null);
   const [requestError, setRequestError] = useState('');
@@ -65,31 +67,29 @@ export default function Track() {
     setDispatching(true);
     setDispatchError('');
     try {
-      const { id, ambulance, coordinates, duration_seconds, distance_meters } = selected;
+      const { id, coordinates, duration_seconds, distance_meters } = selected;
       const response = await dispatchAPI.createDispatch({
-        emergency_id: emergencyId.current,
+        request_id: requestId,
+        emergency_id: emergencyId,
         ambulance_id: id,
         destination_address: options.pickup.address,
         journey_route: { coordinates, duration_seconds, distance_meters },
         hospital_name: hospital?.name ?? 'AIIMS New Delhi',
         hospital_address: hospital?.address ?? 'Ansari Nagar, New Delhi, Delhi 110029',
-        driver_phone: ambulance.driver.phone,
+        emergency_report: { ...emergency, location: options.pickup, patientAge: emergency.patientAge || null,
+          victims: Number(emergency.victims) || 1, patientName: emergency.patientName || 'Unknown' },
         patient_info: `${emergency.patientName || 'Unknown Patient'} - ${emergency.description}`,
       });
-      const record = {
-        ...emergency, id: emergencyId.current, status: 'en_route', location: options.pickup,
-        timeReported: emergency.timeReported || new Date().toISOString(), patientName: emergency.patientName || 'Unknown',
-        victims: Number(emergency.victims) || 1, assignedAmbulanceId: id, dispatchId: response.dispatch_id,
-      };
-      updateEmergencyRecords((previous) => [record, ...previous.filter(({ id }) => id !== record.id)]);
       refresh();
+      refreshEmergencies();
       navigate(`/live-tracking/${response.dispatch_id}`, { replace: true, state: { notification: response.whatsapp_status } });
     } catch (error) {
-      setDispatchError(error.response?.data?.detail || error.message);
+      const detail = error.response?.data?.detail;
+      setDispatchError(typeof detail === 'string' ? detail : error.response?.status === 422 ? 'Check the emergency details before dispatching.' : error.message);
       setDispatching(false);
       sending.current = false;
     }
-  }, [emergency, hospital, navigate, options, refresh, selected]);
+  }, [emergency, emergencyId, hospital, navigate, options, refresh, refreshEmergencies, requestId, selected]);
 
   useEffect(() => {
     if (countdown === null) return;

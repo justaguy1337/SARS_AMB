@@ -1,0 +1,12 @@
+*
+!requirements.txt
+!main.py
+!migrate.py
+!migrations/
+!migrations/**/*.sql
+!models/
+!models/**/*.py
+!routers/
+!routers/**/*.py
+!services/
+!services/**/*.py

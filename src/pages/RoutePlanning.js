@@ -41,7 +41,7 @@ export default function RoutePlanning() {
     try {
       const positions = [coordinatesOf(ambulance.current_location), coordinatesOf(pickup.location), hospital.coordinates];
       const result = await getRoadRoute(positions, { routeType });
-      setRoute({ ...result, id: `${ambulanceId}:${pickupId}:${hospitalId}:${routeType}`, color: '#2563eb', selected: true });
+      setRoute({ ...result, id: `${ambulanceId}:${pickupId}:${hospitalId}:${routeType}`, color: '#2563eb', selected: true, dispatchRequestId: crypto.randomUUID() });
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -86,7 +86,7 @@ export default function RoutePlanning() {
             <Typography color="text.secondary">Pickup {formatETA(route.legs[0]?.travelTimeInSeconds)} · Pickup to hospital {formatETA(route.legs[1]?.travelTimeInSeconds)}</Typography>
           </div>
           <Button component={Link} to="/track" variant="contained" disabled={ambulance?.status !== 'available' || Boolean(pickup?.assignedAmbulanceId)}
-            state={{ emergencyData: pickup, ambulanceId, hospital }}>Review dispatch</Button>
+            state={{ emergencyData: pickup, ambulanceId, hospital, dispatchRequestId: route.dispatchRequestId }}>Review dispatch</Button>
         </Stack>
       </Paper>}
     </Stack>

@@ -35,6 +35,7 @@ import {
   Filler,
 } from "chart.js";
 import { Line, Bar, Pie, Doughnut } from "react-chartjs-2";
+import { useTheme } from "@mui/material/styles";
 import { fleetColors, statusLabels, useFleet } from "../services/fleet";
 
 // Register ChartJS components
@@ -52,6 +53,7 @@ ChartJS.register(
 );
 
 const Analytics = () => {
+  const { palette } = useTheme();
   const { fleet, error: fleetError } = useFleet();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -204,7 +206,7 @@ const Analytics = () => {
       change: "12% from last month",
       trend: "down",
       icon: <AccessTime />,
-      color: "#3b82f6",
+      tone: "info",
     },
     {
       title: "Total Emergencies",
@@ -212,14 +214,14 @@ const Analytics = () => {
       change: "8% from last month",
       trend: "up",
       icon: <Warning />,
-      color: "#ef4444",
+      tone: "error",
     },
     {
       title: "Ambulances on assignment",
       value: fleet.length ? `${fleet.filter(({ journey }) => journey).length} of ${fleet.length}` : "—",
       change: fleetError ? "Latest available fleet data" : "Current fleet status",
       icon: <DirectionsCar />,
-      color: "#10b981",
+      tone: "success",
     },
     {
       title: "Avg Hospital Transfer Time",
@@ -227,7 +229,7 @@ const Analytics = () => {
       change: "No change",
       trend: "flat",
       icon: <LocalHospital />,
-      color: "#f59e0b",
+      tone: "warning",
     },
   ];
 
@@ -252,7 +254,7 @@ const Analytics = () => {
           "rgba(139, 92, 246, 0.7)",
           "rgba(249, 115, 22, 0.7)",
         ],
-        borderColor: "white",
+        borderColor: palette.background.paper,
         borderWidth: 2,
       },
     ],
@@ -329,7 +331,7 @@ const Analytics = () => {
       {
         data: fleetStatuses.map((status) => fleet.filter((ambulance) => ambulance.status === status).length),
         backgroundColor: fleetStatuses.map((status) => fleetColors[status]),
-        borderColor: "white",
+        borderColor: palette.background.paper,
         borderWidth: 2,
       },
     ],
@@ -356,9 +358,17 @@ const Analytics = () => {
     ],
   };
 
+  const axisOptions = {
+    ticks: { color: palette.text.secondary },
+    grid: { color: palette.divider },
+    border: { color: palette.divider },
+  };
+  const legendLabels = { color: palette.text.secondary };
+
   const chartOptions = {
     responsive: true,
     maintainAspectRatio: false,
+    scales: { x: axisOptions, y: axisOptions },
     plugins: {
       legend: {
         display: false,
@@ -372,6 +382,7 @@ const Analytics = () => {
     plugins: {
       legend: {
         position: "right",
+        labels: legendLabels,
       },
     },
   };
@@ -383,6 +394,7 @@ const Analytics = () => {
     plugins: {
       legend: {
         position: "bottom",
+        labels: legendLabels,
       },
     },
   };
@@ -393,12 +405,15 @@ const Analytics = () => {
     indexAxis: "y",
     scales: {
       x: {
+        ...axisOptions,
         beginAtZero: true,
         title: {
           display: true,
           text: "Minutes",
+          color: palette.text.secondary,
         },
       },
+      y: axisOptions,
     },
     plugins: {
       legend: {
@@ -507,17 +522,17 @@ const Analytics = () => {
                     <Box display="flex" alignItems="center">
                       {metric.trend === "down" && (
                         <TrendingDown
-                          sx={{ fontSize: 16, color: "#10b981", mr: 0.5 }}
+                          sx={{ fontSize: 16, color: "success.main", mr: 0.5 }}
                         />
                       )}
                       {metric.trend === "up" && (
                         <TrendingUp
-                          sx={{ fontSize: 16, color: "#ef4444", mr: 0.5 }}
+                          sx={{ fontSize: 16, color: "error.main", mr: 0.5 }}
                         />
                       )}
                       {metric.trend === "flat" && (
                         <TrendingFlat
-                          sx={{ fontSize: 16, color: "#f59e0b", mr: 0.5 }}
+                          sx={{ fontSize: 16, color: "warning.main", mr: 0.5 }}
                         />
                       )}
                       <Typography
@@ -525,10 +540,10 @@ const Analytics = () => {
                         sx={{
                           color:
                             metric.trend === "down"
-                              ? "#10b981"
+                              ? "success.main"
                               : metric.trend === "up"
-                              ? "#ef4444"
-                              : "#f59e0b",
+                              ? "error.main"
+                              : "warning.main",
                         }}
                       >
                         {metric.change}
@@ -540,11 +555,11 @@ const Analytics = () => {
                       width: 48,
                       height: 48,
                       borderRadius: "50%",
-                      bgcolor: `${metric.color}15`,
+                      bgcolor: `${metric.tone}.soft`,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      color: metric.color,
+                      color: `${metric.tone}.main`,
                     }}
                   >
                     {metric.icon}
@@ -710,7 +725,7 @@ const Analytics = () => {
                       sx={{
                         width: 12,
                         height: 12,
-                        bgcolor: "#3b82f6",
+                        bgcolor: dailyTrendData.datasets[0].borderColor,
                         borderRadius: 0.5,
                         mr: 1,
                       }}
@@ -722,7 +737,7 @@ const Analytics = () => {
                       sx={{
                         width: 12,
                         height: 12,
-                        bgcolor: "#93c5fd",
+                        bgcolor: dailyTrendData.datasets[1].borderColor,
                         borderRadius: 0.5,
                         mr: 1,
                       }}
@@ -734,10 +749,7 @@ const Analytics = () => {
               <Box sx={{ height: 320 }}>
                 <Bar
                   data={dailyTrendData}
-                  options={{
-                    ...chartOptions,
-                    plugins: { legend: { display: false } },
-                  }}
+                  options={chartOptions}
                 />
               </Box>
             </Paper>

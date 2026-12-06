@@ -130,14 +130,14 @@ const Help = () => {
                       width: 60,
                       height: 60,
                       borderRadius: '50%',
-                      bgcolor: '#dbeafe',
+                      bgcolor: 'info.soft',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       mb: 2,
                     }}
                   >
-                    <Book sx={{ fontSize: 30, color: '#3b82f6' }} />
+                    <Book sx={{ fontSize: 30, color: 'info.main' }} />
                   </Box>
                   <Typography variant="h6" fontWeight={600} gutterBottom>
                     Documentation
@@ -164,14 +164,14 @@ const Help = () => {
                       width: 60,
                       height: 60,
                       borderRadius: '50%',
-                      bgcolor: '#fef3c7',
+                      bgcolor: 'warning.soft',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       mb: 2,
                     }}
                   >
-                    <VideoLibrary sx={{ fontSize: 30, color: '#f59e0b' }} />
+                    <VideoLibrary sx={{ fontSize: 30, color: 'warning.main' }} />
                   </Box>
                   <Typography variant="h6" fontWeight={600} gutterBottom>
                     Video Tutorials
@@ -198,14 +198,14 @@ const Help = () => {
                       width: 60,
                       height: 60,
                       borderRadius: '50%',
-                      bgcolor: '#d1fae5',
+                      bgcolor: 'success.soft',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       mb: 2,
                     }}
                   >
-                    <Chat sx={{ fontSize: 30, color: '#10b981' }} />
+                    <Chat sx={{ fontSize: 30, color: 'success.main' }} />
                   </Box>
                   <Typography variant="h6" fontWeight={600} gutterBottom>
                     Live Chat
@@ -232,14 +232,14 @@ const Help = () => {
                       width: 60,
                       height: 60,
                       borderRadius: '50%',
-                      bgcolor: '#fee2e2',
+                      bgcolor: 'error.soft',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       mb: 2,
                     }}
                   >
-                    <Phone sx={{ fontSize: 30, color: '#ef4444' }} />
+                    <Phone sx={{ fontSize: 30, color: 'error.main' }} />
                   </Box>
                   <Typography variant="h6" fontWeight={600} gutterBottom>
                     Phone Support
@@ -266,14 +266,14 @@ const Help = () => {
                     width: 48,
                     height: 48,
                     borderRadius: '50%',
-                    bgcolor: '#eff6ff',
+                    bgcolor: 'info.soft',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     mr: 2,
                   }}
                 >
-                  <Phone sx={{ color: '#3b82f6' }} />
+                  <Phone sx={{ color: 'info.main' }} />
                 </Box>
                 <Box>
                   <Typography variant="body2" color="text.secondary">
@@ -292,14 +292,14 @@ const Help = () => {
                     width: 48,
                     height: 48,
                     borderRadius: '50%',
-                    bgcolor: '#eff6ff',
+                    bgcolor: 'info.soft',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     mr: 2,
                   }}
                 >
-                  <Email sx={{ color: '#3b82f6' }} />
+                  <Email sx={{ color: 'info.main' }} />
                 </Box>
                 <Box>
                   <Typography variant="body2" color="text.secondary">
@@ -318,14 +318,14 @@ const Help = () => {
                     width: 48,
                     height: 48,
                     borderRadius: '50%',
-                    bgcolor: '#eff6ff',
+                    bgcolor: 'info.soft',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     mr: 2,
                   }}
                 >
-                  <Description sx={{ color: '#3b82f6' }} />
+                  <Description sx={{ color: 'info.main' }} />
                 </Box>
                 <Box>
                   <Typography variant="body2" color="text.secondary">
@@ -389,7 +389,7 @@ const Help = () => {
             ))
           ) : (
             <Box sx={{ textAlign: 'center', py: 4 }}>
-              <HelpIcon sx={{ fontSize: 60, color: '#9ca3af', mb: 2 }} />
+              <HelpIcon sx={{ fontSize: 60, color: 'text.secondary', mb: 2 }} />
               <Typography variant="body1" color="text.secondary">
                 No FAQs found matching your search
               </Typography>

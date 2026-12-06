@@ -47,16 +47,28 @@ import {
   Delete as DeleteIcon,
   Mic,
 } from "@mui/icons-material";
-import { transcriptionAPI } from "../services/api";
-import { incidentPin, updateEmergencyRecords, useOperationalEmergencies } from "../services/emergencyRecords";
+import { emergencyAPI, transcriptionAPI } from "../services/api";
+import { incidentPin, localEmergencyReports, useEmergencies, useOperationalEmergencies } from "../services/emergencyRecords";
 import { formatETA, useFleet } from "../services/fleet";
 import { geocodePickup } from "../services/tomtom";
 import OperationsMap from "../components/OperationsMap";
+
+const isActiveDispatch = (emergency) => ["en_route", "at_scene"].includes(emergency.status);
+
+function displayEmergencyId(id) {
+  const uuid = id.match(/^EMG-([0-9a-f]{8})-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  return uuid ? `EMG-${uuid[1].toUpperCase()}` : id;
+}
 
 const ActiveEmergencies = () => {
   const navigate = useNavigate();
   const [view, setView] = useState("list");
   const emergencies = useOperationalEmergencies();
+  const { error: recordsError, refresh } = useEmergencies();
+  const [legacyReports] = useState(localEmergencyReports);
+  const [importing, setImporting] = useState(false);
+  const [importSummary, setImportSummary] = useState("");
+  const [actionError, setActionError] = useState("");
   const { error: fleetError } = useFleet();
   const [filteredEmergencies, setFilteredEmergencies] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -130,6 +142,14 @@ const ActiveEmergencies = () => {
 
   const handleCloseDetailModal = () => setDetailModalOpen(false);
 
+  const handleDispatch = (emergency) => {
+    if (emergency.status !== "awaiting_dispatch") return;
+
+    navigate("/track", {
+      state: { emergencyData: emergency, dispatchRequestId: window.crypto?.randomUUID?.() },
+    });
+  };
+
   const getPriorityChipColor = (priority) => {
     const colors = {
       critical: "error",
@@ -162,11 +182,30 @@ const ActiveEmergencies = () => {
     return statusMap[status] || status;
   };
 
-  const handleDeleteEmergency = (emergencyId) => {
-    if (
-      window.confirm("Are you sure you want to delete this emergency report?")
-    ) {
-      updateEmergencyRecords((prev) => prev.filter((e) => e.id !== emergencyId));
+  const handleArchiveEmergency = async (emergencyId) => {
+    if (!window.confirm("Archive this emergency report for all operators?")) return;
+    setActionError("");
+    try {
+      await emergencyAPI.archive(emergencyId);
+      await refresh();
+    } catch (error) {
+      setActionError(typeof error.response?.data?.detail === "string" ? error.response.data.detail : "Could not archive the emergency.");
+    }
+  };
+
+  const importLocalReports = async () => {
+    if (!window.confirm(`Copy ${legacyReports.length} local reports to the shared database? Historical dispatch assignments are excluded.`)) return;
+    setImporting(true);
+    setActionError("");
+    try {
+      const reportData = legacyReports.map((report) => ({ ...report, patientAge: report.patientAge || null }));
+      const { imported, skipped } = await emergencyAPI.importReports(reportData);
+      setImportSummary(`Imported ${imported} reports. ${skipped} already existed.`);
+      await refresh();
+    } catch {
+      setActionError("Import failed. Check that the local reports have valid incident details.");
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -215,25 +254,32 @@ const ActiveEmergencies = () => {
     }
 
     setIsCreating(true);
+    setActionError("");
     const pickup = await geocodePickup(newEmergencyForm.location).catch(() => null);
-    setIsCreating(false);
     const newEmergency = {
-      id: `EMG-${Date.now()}`,
       type: newEmergencyForm.type,
       description: newEmergencyForm.description,
       priority: newEmergencyForm.priority,
-      status: "awaiting_dispatch",
       location: pickup || { address: newEmergencyForm.location },
       timeReported: new Date().toISOString(),
       patientName: newEmergencyForm.patientName || "Unknown",
       patientAge: newEmergencyForm.patientAge || null,
+      patientPhone: newEmergencyForm.patientPhone || null,
       victims: parseInt(newEmergencyForm.victims) || 1,
       specialRequirements: newEmergencyForm.specialRequirements,
       additionalNotes: newEmergencyForm.additionalNotes,
     };
 
     // Add to emergencies list
-    updateEmergencyRecords((previous) => [newEmergency, ...previous]);
+    try {
+      await emergencyAPI.create(newEmergency);
+      await refresh();
+    } catch {
+      setActionError("Could not save the emergency. Check the incident details and your backend connection.");
+      return;
+    } finally {
+      setIsCreating(false);
+    }
 
     // Reset form
     setNewEmergencyForm({
@@ -346,6 +392,7 @@ const ActiveEmergencies = () => {
     // Navigate to Track page with emergency data
     navigate("/track", {
       state: {
+        dispatchRequestId: crypto.randomUUID(),
         emergencyData: newEmergencyForm,
       },
     });
@@ -354,6 +401,14 @@ const ActiveEmergencies = () => {
   return (
     <Box sx={{ minWidth: 0 }}>
         {fleetError && <Alert severity="warning" sx={{ mb: 2 }}>{fleetError}</Alert>}
+        {recordsError && <Alert severity="warning" sx={{ mb: 2 }}>{recordsError}</Alert>}
+        {actionError && !newEmergencyModalOpen && <Alert severity="error" sx={{ mb: 2 }}>{actionError}</Alert>}
+        {importSummary && <Alert severity="success" sx={{ mb: 2 }}>{importSummary}</Alert>}
+        {legacyReports.length > 0 && !importSummary && (
+          <Alert severity="info" sx={{ mb: 2 }} action={<Button onClick={importLocalReports} disabled={importing}>Import local reports</Button>}>
+            This browser has {legacyReports.length} reports from before shared storage.
+          </Alert>
+        )}
         {/* Page Header */}
         <Box
           sx={{
@@ -393,17 +448,17 @@ const ActiveEmergencies = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#fee2e2",
+                    bgcolor: "error.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <ErrorIcon sx={{ color: "#ef4444" }} />
+                  <ErrorIcon sx={{ color: "error.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#ef4444">
+                  <Typography variant="h5" fontWeight="bold" color="error.main">
                     {counts.critical}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -421,17 +476,17 @@ const ActiveEmergencies = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#ffedd5",
+                    bgcolor: "warning.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <Warning sx={{ color: "#f97316" }} />
+                  <Warning sx={{ color: "warning.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#f97316">
+                  <Typography variant="h5" fontWeight="bold" color="warning.main">
                     {counts.high}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -449,17 +504,17 @@ const ActiveEmergencies = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#fef3c7",
+                    bgcolor: "info.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <Info sx={{ color: "#eab308" }} />
+                  <Info sx={{ color: "info.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#eab308">
+                  <Typography variant="h5" fontWeight="bold" color="info.main">
                     {counts.medium}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -477,17 +532,17 @@ const ActiveEmergencies = () => {
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    bgcolor: "#d1fae5",
+                    bgcolor: "success.soft",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     mr: 2,
                   }}
                 >
-                  <CheckCircle sx={{ color: "#10b981" }} />
+                  <CheckCircle sx={{ color: "success.main" }} />
                 </Box>
                 <Box>
-                  <Typography variant="h5" fontWeight="bold" color="#10b981">
+                  <Typography variant="h5" fontWeight="bold" color="success.main">
                     {counts.low}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -609,8 +664,8 @@ const ActiveEmergencies = () => {
                       sx={{ cursor: "pointer" }}
                     >
                       <TableCell>
-                        <Typography variant="body2" fontWeight={600}>
-                          {emergency.id}
+                        <Typography variant="body2" fontWeight={600} title={emergency.id}>
+                          {displayEmergencyId(emergency.id)}
                         </Typography>
                       </TableCell>
                       <TableCell>
@@ -648,7 +703,7 @@ const ActiveEmergencies = () => {
                         <Typography variant="body2">
                           {new Date(
                             emergency.timeReported
-                          ).toLocaleTimeString()}
+                          ).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           {timeSince(emergency.timeReported)}
@@ -658,7 +713,7 @@ const ActiveEmergencies = () => {
                         {emergency.assignedAmbulanceId ? (
                           <>
                             <Typography variant="body2">{emergency.assignedAmbulanceId}</Typography>
-                            {emergency.journey?.status === "en_route" && <Typography variant="caption">Pickup ETA {formatETA(emergency.journey.seconds_remaining)}</Typography>}
+                            {emergency.status === "en_route" && emergency.journey && <Typography variant="caption">Pickup ETA {formatETA(emergency.journey.seconds_remaining)}</Typography>}
                           </>
                         ) : (
                           <Typography variant="caption" color="text.secondary">
@@ -677,13 +732,13 @@ const ActiveEmergencies = () => {
                             <Visibility fontSize="small" />
                           </IconButton>
                           {emergency.assignedAmbulanceId &&
-                            emergency.dispatchId && emergency.status !== "completed" && (
+                            emergency.dispatchId && isActiveDispatch(emergency) && (
                               <IconButton
                                 size="small"
                                 sx={{
-                                  bgcolor: "#3b82f6",
-                                  color: "white",
-                                  "&:hover": { bgcolor: "#2563eb" },
+                                  bgcolor: "info.main",
+                                  color: "info.contrastText",
+                                  "&:hover": { bgcolor: "info.dark" },
                                 }}
                                 onClick={() =>
                                   navigate(`/live-tracking/${emergency.dispatchId}`)
@@ -693,12 +748,12 @@ const ActiveEmergencies = () => {
                                 <MapIcon fontSize="small" />
                               </IconButton>
                             )}
-                          {!emergency.assignedAmbulanceId && (
+                          {emergency.status === "awaiting_dispatch" && (
                             <IconButton
                               size="small"
                               color="error"
                               title="Assign ambulance"
-                              onClick={() => navigate("/track", { state: { emergencyData: emergency } })}
+                              onClick={() => handleDispatch(emergency)}
                             >
                               <LocalShipping fontSize="small" />
                             </IconButton>
@@ -706,9 +761,9 @@ const ActiveEmergencies = () => {
                           <IconButton
                             size="small"
                             color="error"
-                            onClick={() => handleDeleteEmergency(emergency.id)}
-                            disabled={emergency.journey?.status === "en_route"}
-                            title="Delete Emergency"
+                            onClick={() => handleArchiveEmergency(emergency.id)}
+                            disabled={isActiveDispatch(emergency) && Boolean(emergency.assignedAmbulanceId)}
+                            title="Archive Emergency"
                           >
                             <DeleteIcon fontSize="small" />
                           </IconButton>
@@ -893,52 +948,52 @@ const ActiveEmergencies = () => {
                                   width: 40,
                                   height: 40,
                                   borderRadius: "50%",
-                                  bgcolor: "#3b82f6",
+                                  bgcolor: "info.main",
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center",
                                   mr: 2,
                                 }}
                               >
-                                <LocalShipping sx={{ color: "white" }} />
+                                <LocalShipping sx={{ color: "info.contrastText" }} />
                               </Box>
                               <Box>
                                 <Typography variant="body1" fontWeight={600}>
                                   {selectedEmergency.assignedAmbulanceId}
                                 </Typography>
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                >
-                                  ETA:{" "}
-                                  {selectedEmergency.journey ? formatETA(selectedEmergency.journey.seconds_remaining) : selectedEmergency.timeEstimatedArrival || "—"}
-                                </Typography>
+                                {selectedEmergency.status === "en_route" && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    ETA:{" "}
+                                    {selectedEmergency.journey ? formatETA(selectedEmergency.journey.seconds_remaining) : selectedEmergency.timeEstimatedArrival || "—"}
+                                  </Typography>
+                                )}
                               </Box>
                             </Box>
                           </CardContent>
                         </Card>
                       </Box>
-                    ) : (
+                    ) : selectedEmergency.status === "awaiting_dispatch" && (
                       <Box
                         mb={3}
                         sx={{
                           p: 2,
-                          bgcolor: "#fef3c7",
-                          border: "1px solid #fde047",
+                          bgcolor: "warning.soft",
+                          border: 1,
+                          borderColor: "divider",
                           borderRadius: 1,
                         }}
                       >
                         <Box display="flex">
-                          <Warning sx={{ color: "#eab308", mr: 1 }} />
+                          <Warning sx={{ color: "warning.main", mr: 1 }} />
                           <Box>
                             <Typography
                               variant="body2"
                               fontWeight={600}
-                              color="#92400e"
+                              color="warning.main"
                             >
                               No ambulance assigned
                             </Typography>
-                            <Typography variant="caption" color="#92400e">
+                            <Typography variant="caption" color="warning.main">
                               This emergency is awaiting dispatch.
                             </Typography>
                           </Box>
@@ -961,13 +1016,16 @@ const ActiveEmergencies = () => {
                     <Button variant="outlined" onClick={handleCloseDetailModal}>
                       Close
                     </Button>
-                    <Button
-                      variant="contained"
-                      color="primary"
-                      startIcon={<LocalShipping />}
-                    >
-                      Dispatch
-                    </Button>
+                    {selectedEmergency.status === "awaiting_dispatch" && (
+                      <Button
+                        variant="contained"
+                        color="primary"
+                        startIcon={<LocalShipping />}
+                        onClick={() => handleDispatch(selectedEmergency)}
+                      >
+                        Dispatch
+                      </Button>
+                    )}
                   </Box>
                 </>
               )}
@@ -1017,6 +1075,7 @@ const ActiveEmergencies = () => {
                   <Close />
                 </IconButton>
               </Box>
+              {actionError && <Alert severity="error" sx={{ mx: 2, mt: 1 }}>{actionError}</Alert>}
               <Box sx={{ p: 3 }}>
                 {/* Audio Upload Section */}
                 <Paper
@@ -1024,13 +1083,13 @@ const ActiveEmergencies = () => {
                   sx={{
                     p: 3,
                     mb: 3,
-                    border: "2px dashed #cbd5e0",
+                    border: "2px dashed var(--app-border)",
                     borderRadius: 2,
                     bgcolor: "var(--app-raised)",
                     textAlign: "center",
                   }}
                 >
-                  <Mic sx={{ fontSize: 48, color: "#3b82f6", mb: 2 }} />
+                  <Mic sx={{ fontSize: 48, color: "info.main", mb: 2 }} />
                   <Typography variant="h6" gutterBottom>
                     Upload Emergency Call Recording
                   </Typography>
@@ -1073,7 +1132,7 @@ const ActiveEmergencies = () => {
                           mb: 2,
                         }}
                       >
-                        <Mic sx={{ color: "#3b82f6" }} />
+                        <Mic sx={{ color: "info.main" }} />
                         <Typography variant="body2">
                           {audioFile.name}
                         </Typography>

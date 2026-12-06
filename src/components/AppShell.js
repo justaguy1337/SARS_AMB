@@ -9,7 +9,7 @@ const routeTitles = {
   '/track': 'Track Ambulance',
 };
 
-export default function AppShell({ account, mode, onToggleMode }) {
+export default function AppShell({ account, mode, themePreference, onThemeChange }) {
   const location = useLocation();
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -57,11 +57,11 @@ export default function AppShell({ account, mode, onToggleMode }) {
           links={links}
           account={account}
           mode={mode}
-          onToggleMode={onToggleMode}
+          onToggleMode={() => onThemeChange(mode === 'dark' ? 'light' : 'dark')}
           onMenuClick={desktop ? undefined : () => setMobileOpen(true)}
         />
         <main className="app-content">
-          <Outlet context={{ role }} />
+          <Outlet context={{ role, themePreference, onThemeChange }} />
         </main>
       </div>
     </div>
