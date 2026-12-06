@@ -1,66 +1,72 @@
-# SARS · Smart Ambulance Routing System
+# SARS — Smart Ambulance Routing System
 
-SARS is a demo for reviewing emergency calls, assigning ambulances, and tracking dispatches. It uses React and Material UI, FastAPI, TomTom for road routing, Groq for call transcription, and Twilio for WhatsApp.
+SARS is a dispatch and fleet-tracking demo for emergency response teams. Dispatchers can log incidents, compare road routes, assign an ambulance, and monitor its progress to the pickup. Drivers see their assigned ambulance and route.
+
+[Docker quick start](#run-with-docker) · [Configuration](#configuration) · [Dispatch workflow](#dispatch-workflow) · [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md)
+
+## Features
+
+- **Emergency intake** with manual reports and optional Groq call transcription.
+- **Route-based dispatch** using TomTom road routes and pickup ETAs. PostgreSQL constraints prevent multiple active assignments for the same ambulance or emergency.
+- **Dispatch tracking** with a simulated ambulance position, a pickup countdown, and a route line that shrinks as the ambulance moves.
+- **WhatsApp notifications** through Twilio, with delivery status and retry for confirmed failures. [WhatsApp integration guide](./WHATSAPP_INTEGRATION_GUIDE.md)
+- **Role-based access** for drivers, dispatchers, and admins.
+
+Tracking uses simulated vehicle movement, and historical analytics include demo data. Live GPS and shared deployment are tracked in the [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md).
 
 ## Run with Docker
 
-Use Docker Desktop in Linux container mode, or Docker Engine with Docker Compose v2.24 or later. Run the commands from the repository root.
+Use Docker Desktop in Linux container mode, or Docker Engine with Docker Compose v2.24 or later. Run these steps from the repository root.
 
-1. Add `SARS_POSTGRES_PASSWORD` to the repository-root `.env`. Use a long, random password made of letters and numbers so it can be used directly in a PostgreSQL connection URL. Keep this password for the lifetime of the database volume. To use your own TomTom key, add `REACT_APP_TOMTOM_API_KEY` to the same file.
-2. For Dispatcher or Admin signup, call transcription, or WhatsApp, follow [backend setup step 3](#first-time-backend-setup). Compose supplies `SARS_DATABASE_URL` for its PostgreSQL container. If reusing a local `backend/.env`, leave `SARS_SECURE_COOKIES` unset for local HTTP.
+1. Create a root `.env` and set `SARS_POSTGRES_PASSWORD` to a long, random password made of letters and numbers. This password belongs to the Compose database. Keep it for the lifetime of its PostgreSQL volume.
+2. To create a Dispatcher or Admin account, copy [backend/.env.example](./backend/.env.example) to `backend/.env` if needed and set the matching signup code. The [configuration tables](#configuration) also cover TomTom, Groq, and Twilio.
 3. Build and start the stack.
 
    ```powershell
    docker compose up --build --wait
    ```
 
-Open [the app](http://localhost:3000) or [the API docs](http://localhost:3000/docs). If port 3000 is busy, set `SARS_HTTP_PORT` in the repository-root `.env` and open that port instead. The backend applies migrations and adds the demo fleet and 20 completed demo emergencies automatically. Startup skips demo records that already exist. Set `SARS_SEED_DEMO=0` in the repository-root `.env` before starting if you want to skip seeding.
+Open the [app](http://localhost:3000) or [API docs](http://localhost:3000/docs). Compose applies migrations and adds five demo ambulances and 20 completed demo emergencies on startup. Seeding skips existing records.
 
-Use `docker compose down` to stop the stack. Named volumes keep PostgreSQL records and SQLite accounts across container restarts and rebuilds. Docker uses its own databases. Existing local logins and dispatch records stay in their original databases. Re-run `docker compose up --build --wait` after code changes or a TomTom key change. Run `docker compose logs backend` if the API fails to start.
+| Task | Command or setting |
+| --- | --- |
+| View backend logs | `docker compose logs backend` |
+| Stop the stack and keep its data | `docker compose down` |
+| Rebuild after code or TomTom key changes | `docker compose up --build --wait` |
+| Skip demo seeding | Set `SARS_SEED_DEMO=0` in the root `.env` before startup |
+| Use another local port | Set `SARS_HTTP_PORT` in the root `.env` and open that port |
+
+Docker stores PostgreSQL records and SQLite accounts in separate named volumes. Existing records in a non-Docker installation remain in their original databases.
 
 ## Run locally without Docker
 
-Requires Node.js 24 with npm, Python 3.11 or later, and PostgreSQL.
+Use Node.js 24 with npm, Python 3.11 or later, and PostgreSQL. The commands below are for PowerShell.
 
 ### First-time backend setup
 
-1. Create a PostgreSQL database named `sars` and note the username and password of its owner.
-2. From the repository root, run these commands in PowerShell.
+1. Create a PostgreSQL database named `sars` and note your database username and password.
+2. From the repository root, create and activate the virtual environment, install dependencies, and create the backend environment file if needed.
 
    ```powershell
    cd backend
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
-   ```
-
-3. From `backend/`, create `.env` from the example if you haven't already.
-
-   ```powershell
    if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-   Edit `backend/.env` for the features you want to use.
-
-   | Feature | Settings |
-   | --- | --- |
-   | **PostgreSQL (required)** | Set `SARS_DATABASE_URL` to `postgresql://YOUR_USER:YOUR_PASSWORD@localhost:5432/sars`. Use your PostgreSQL credentials and URL-encode special characters in them. |
-   | **Dispatcher and Admin signup** | Choose different long, random values for `SARS_DISPATCHER_SETUP_CODE` and `SARS_ADMIN_SETUP_CODE`. Enter the matching code when creating an account for that role. |
-   | **Call transcription (optional)** | Set `GROQ_API_KEY` to your Groq API key. |
-   | **WhatsApp notifications (optional)** | Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_WHATSAPP_NUMBER` using your Twilio sender. For delivery callbacks or an approved assignment template, see `SARS_TWILIO_CALLBACK_BASE_URL` and `SARS_TWILIO_ASSIGNMENT_CONTENT_SID` in the [WhatsApp setup guide](./WHATSAPP_INTEGRATION_GUIDE.md). |
-   | **Custom frontend origin or HTTPS deployment (optional)** | Set `SARS_FRONTEND_ORIGINS` to a comma-separated list of allowed frontend origins if they differ from the local defaults. On HTTPS deployments, use `SARS_SECURE_COOKIES=1` if the backend sits behind a proxy and sees incoming requests as HTTP. |
-
-4. From `backend/`, apply the migrations to create the database tables.
+3. Set `SARS_DATABASE_URL` and any feature settings you need in `backend/.env`. [Backend configuration](#backend-configuration)
+4. Apply the migrations from `backend/`.
 
    ```powershell
    python migrate.py
    ```
 
-   To add the demo fleet and historical incidents during setup, use `python migrate.py --seed-demo` in this step.
+   Use `python migrate.py --seed-demo` to add the demo fleet and historical emergencies. Run migrations again when you pull new migration files.
 
-### Start the app after setup
+### Start the app
 
-Run migrations when setting up a new database or after pulling changes that add migration files. Start the backend from the repository root in PowerShell.
+In a PowerShell terminal at the repository root, start the backend.
 
 ```powershell
 cd backend
@@ -68,48 +74,77 @@ cd backend
 python -m uvicorn main:app --reload
 ```
 
-In another terminal at the repository root, run `npm ci` once to install dependencies, then start the frontend with `npm run start`.
+In another terminal at the repository root, run `npm ci` once to install frontend dependencies. Start the frontend with `npm run start`.
 
-```powershell
-npm run start
-```
+Open the [app](http://localhost:3000) or [API docs](http://localhost:8000/docs).
 
-Open [the app](http://localhost:3000) and [interactive API docs](http://localhost:8000/docs). For frontend configuration, use a `.env` file at the repository root. Set `REACT_APP_TOMTOM_API_KEY` to use your TomTom key for maps and routing, and set `REACT_APP_API_URL` if you change the backend URL. Restart the corresponding service after changing its environment settings.
+## Configuration
 
-## Accounts and roles
+### Repository-root configuration
 
-Choose **Create an account**, enter your details, and select a role.
+| Variable | Used for |
+| --- | --- |
+| `SARS_POSTGRES_PASSWORD` | Required for Docker. Initializes the Compose PostgreSQL database. |
+| `SARS_HTTP_PORT` | Optional Docker frontend port. Defaults to `3000`. |
+| `SARS_SEED_DEMO` | Docker demo seeding. Defaults to `1`. Use `0` to skip it. |
+| `REACT_APP_TOMTOM_API_KEY` | Your TomTom key for maps and routing. Rebuild the Docker image or restart the local frontend after changing it. |
+| `REACT_APP_API_URL` | Optional API URL for a frontend run without Docker. Include the `/api` path, for example `http://localhost:8000/api`. In Docker, Nginx proxies requests from the frontend's own origin. |
 
-- **Driver** sees the assigned ambulance and dispatch route. A Dispatcher or Admin can link a registered account in **Ambulances → vehicle details → Link driver account**.
-- **Dispatcher** can log emergencies, manage ambulance assignments, and dispatch vehicles.
-- **Admin** also has access to Analytics.
+### Backend configuration
 
-Dispatcher and Admin signup require their respective setup codes. Set separate random values for `SARS_DISPATCHER_SETUP_CODE` and `SARS_ADMIN_SETUP_CODE` in `backend/.env`.
+Edit `backend/.env` using [backend/.env.example](./backend/.env.example) as a reference. Restart the local backend after changes. With Docker, run `docker compose up --wait` to apply changes to the backend environment.
+
+| Feature | Variables |
+| --- | --- |
+| PostgreSQL | `SARS_DATABASE_URL` is required without Docker. Use `postgresql://YOUR_USER:YOUR_PASSWORD@localhost:5432/sars` and URL-encode special characters in the credentials. Compose supplies its own connection URL. |
+| Staff signup | Set separate long, random values for `SARS_DISPATCHER_SETUP_CODE` and `SARS_ADMIN_SETUP_CODE`. Enter the matching code when creating an account. |
+| Call transcription | Set `GROQ_API_KEY`. |
+| WhatsApp | Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` for your Twilio account. Set `TWILIO_WHATSAPP_NUMBER` to your Twilio sender. The [WhatsApp guide](./WHATSAPP_INTEGRATION_GUIDE.md) covers public HTTPS callbacks, templates, and delivery troubleshooting. |
+| Custom frontend origins | Set `SARS_FRONTEND_ORIGINS` to a comma-separated list of allowed origins if they differ from the local defaults. |
+| Secure session cookies | Use `SARS_SECURE_COOKIES=1` for an HTTPS deployment when the backend receives HTTP from a proxy. Leave it unset for local HTTP. |
+
+Keep both `.env` files out of version control.
 
 ## Dispatch workflow
 
-1. Open **Active Emergencies → New Emergency**. Enter the incident details, or upload a call recording and review the extracted information.
-2. Choose **Review ambulance routes**. The five-second countdown starts once a valid road route is ready. You can cancel it, dispatch immediately, or select another ambulance to restart the active countdown.
-3. To log the incident and assign a vehicle later, choose **Save for later**. It appears as **Awaiting dispatch**.
-4. After dispatch, open **Dispatch Tracking** to see the simulated position, pickup ETA, and remaining route. The blue line shows the road ahead and clears when the ambulance arrives.
+1. Sign in as a **Dispatcher** or **Admin** and open **Active Emergencies → New Emergency**. Enter the incident details or upload a call recording and review the extracted information.
+2. Choose **Review ambulance routes** to compare routes. The five-second countdown starts once routes are ready, and you can cancel it before dispatch. Choose **Save for later** to keep the report under **Awaiting Dispatch**.
+3. Follow the pickup ETA and remaining route in **Dispatch Tracking**. The ambulance becomes **At Scene** when it reaches the pickup.
+4. Open the assigned unit's details under **Ambulances** and select **Return to service**. The emergency becomes **Completed** and the ambulance becomes **Available**.
 
-For notification configuration and delivery troubleshooting, see the [WhatsApp integration guide](./WHATSAPP_INTEGRATION_GUIDE.md).
+Drivers see their assigned unit and dispatch route. Dispatchers and admins can link a registered driver under **Ambulances → View Details → Link driver account**. Admins also have access to **Analytics**.
 
-If this browser contains reports from before shared storage, **Active Emergencies → Import local reports** copies them to PostgreSQL. The import skips existing report IDs. Browser copies stay available, and the import omits historical ambulance assignments.
+For records created before shared storage, **Active Emergencies → Import local reports** copies legacy browser reports to PostgreSQL and skips existing IDs. Historical ambulance assignments are excluded from this import.
 
-## Data and project structure
+## Architecture and data
 
-- `src/pages/` contains the dashboard, emergency workflow, fleet management, and tracking.
-- `src/services/` contains API, session, fleet, and routing integrations.
-- `backend/routers/` contains the FastAPI endpoints. `backend/services/` handles journeys, accounts, transcription, and WhatsApp.
-- Accounts, sessions, and driver links are stored in `backend/data/accounts.sqlite3`. PostgreSQL stores emergency reports, fleet records, dispatches, routes, dispatch events, and notification attempts. Tracked journeys resume from their stored start time after a backend restart.
+| Component | Path and responsibility |
+| --- | --- |
+| React and Material UI | [`src/`](./src) contains the dashboard, operator workflows, tracking views, and integration clients. |
+| FastAPI | [`backend/`](./backend) handles accounts, emergency reports, fleet operations, dispatch, and integrations. |
+| PostgreSQL | Stores emergency reports, ambulances, dispatches, routes, events, and notification attempts. Schema changes live in [`backend/migrations/`](./backend/migrations). |
+| SQLite | Stores accounts, sessions, and driver links in `backend/data/accounts.sqlite3` or the Docker accounts volume. |
+| Docker Compose and Nginx | [`compose.yaml`](./compose.yaml) runs the local stack. [`docker/nginx.conf`](./docker/nginx.conf) serves the frontend and routes API requests to FastAPI. |
 
-## Database recommendation
+### Database recommendation
 
-**SQLite** fits the account store on a single backend host. Keep it on a durable local volume. Move authentication to shared storage before deploying across multiple hosts. [SQLite guidance](https://www.sqlite.org/whentouse.html)
+Use SQLite for accounts on a single backend host with persistent storage. Move the account store to shared storage before running multiple backend hosts. Keep PostgreSQL for operational data and consider PostGIS when live GPS needs nearby-vehicle searches. Store the latest vehicle position separately from GPS history, then rank nearby vehicles by road ETA. [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md#database-recommendation)
 
-**PostgreSQL** now stores operational records and uses transactions and uniqueness constraints to prevent double-dispatch. Add **PostGIS** when live GPS needs nearby-vehicle searches. Keep the latest position separate from timestamped GPS history, then use TomTom road ETAs to rank nearby vehicles. [PostgreSQL locking](https://www.postgresql.org/docs/current/explicit-locking.html) · [PostGIS distance queries](https://postgis.net/docs/ST_DWithin.html)
+## Tests
 
-See the [Phase 2 implementation plan](./SARS_PHASE2_IMPLEMENTATION.md) for the remaining work and its order.
+Run the frontend tests from the repository root.
 
-Keep `backend/.env` private. See the [MIT license](./LICENSE).
+```powershell
+npm test -- --watchAll=false
+```
+
+For backend integration tests, activate the backend virtual environment and run these commands from `backend/` with a disposable PostgreSQL database. The suite creates a temporary schema and mocks outbound WhatsApp delivery.
+
+```powershell
+$env:SARS_TEST_DATABASE_URL = 'postgresql://YOUR_USER:YOUR_PASSWORD@localhost:5432/sars_test'
+python -m unittest -v test_phase2_postgres
+```
+
+## License
+
+Released under the [MIT License](./LICENSE).
