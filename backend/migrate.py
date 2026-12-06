@@ -21,17 +21,15 @@ def migrate():
 
 def main():
     parser = argparse.ArgumentParser(description="Apply SARS PostgreSQL migrations.")
-    parser.add_argument("--seed-demo", action="store_true", help="Add the fictional demo fleet to this database.")
+    parser.add_argument("--seed-demo", action="store_true", help="Add the demo fleet and historical incidents.")
     args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().with_name(".env"))
     migrate()
     if args.seed_demo:
-        from services.ambulance_seed import demo_ambulances
-        from services.operations import insert_ambulance
+        from services.demo_seed import seed_demo
 
         with transaction() as cursor:
-            for ambulance in demo_ambulances:
-                insert_ambulance(cursor, ambulance, ignore_existing=True)
+            seed_demo(cursor)
     print("SARS migrations applied.")
 
 

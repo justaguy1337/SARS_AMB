@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: sars
+      POSTGRES_USER: sars
+      POSTGRES_PASSWORD: "${SARS_POSTGRES_PASSWORD:?Set SARS_POSTGRES_PASSWORD in the repository-root .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sars", "-d", "sars"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      SARS_DATABASE_URL: "postgresql://sars:${SARS_POSTGRES_PASSWORD}@db:5432/sars"
+      SARS_ACCOUNTS_DB: /app/data/accounts.sqlite3
+      SARS_SEED_DEMO: "${SARS_SEED_DEMO:-1}"
+    volumes:
+      - accounts_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  frontend:
+    build:
+      context: .
+      args:
+        REACT_APP_TOMTOM_API_KEY: "${REACT_APP_TOMTOM_API_KEY:-}"
+    ports:
+      - "127.0.0.1:${SARS_HTTP_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+volumes:
+  postgres_data:
+  accounts_data:

@@ -2,9 +2,25 @@
 
 SARS is a demo for reviewing emergency calls, assigning ambulances, and tracking dispatches. It uses React and Material UI, FastAPI, TomTom for road routing, Groq for call transcription, and Twilio for WhatsApp.
 
-## Run locally
+## Run with Docker
 
-Requires Node.js with npm, Python 3.11 or later, and PostgreSQL.
+Use Docker Desktop in Linux container mode, or Docker Engine with Docker Compose v2.24 or later. Run the commands from the repository root.
+
+1. Add `SARS_POSTGRES_PASSWORD` to the repository-root `.env`. Use a long, random password made of letters and numbers so it can be used directly in a PostgreSQL connection URL. Keep this password for the lifetime of the database volume. To use your own TomTom key, add `REACT_APP_TOMTOM_API_KEY` to the same file.
+2. For Dispatcher or Admin signup, call transcription, or WhatsApp, follow [backend setup step 3](#first-time-backend-setup). Compose supplies `SARS_DATABASE_URL` for its PostgreSQL container. If reusing a local `backend/.env`, leave `SARS_SECURE_COOKIES` unset for local HTTP.
+3. Build and start the stack.
+
+   ```powershell
+   docker compose up --build --wait
+   ```
+
+Open [the app](http://localhost:3000) or [the API docs](http://localhost:3000/docs). If port 3000 is busy, set `SARS_HTTP_PORT` in the repository-root `.env` and open that port instead. The backend applies migrations and adds the demo fleet and 20 completed demo emergencies automatically. Startup skips demo records that already exist. Set `SARS_SEED_DEMO=0` in the repository-root `.env` before starting if you want to skip seeding.
+
+Use `docker compose down` to stop the stack. Named volumes keep PostgreSQL records and SQLite accounts across container restarts and rebuilds. Docker uses its own databases. Existing local logins and dispatch records stay in their original databases. Re-run `docker compose up --build --wait` after code changes or a TomTom key change. Run `docker compose logs backend` if the API fails to start.
+
+## Run locally without Docker
+
+Requires Node.js 24 with npm, Python 3.11 or later, and PostgreSQL.
 
 ### First-time backend setup
 
@@ -40,7 +56,7 @@ Requires Node.js with npm, Python 3.11 or later, and PostgreSQL.
    python migrate.py
    ```
 
-   To add the demo fleet during setup, use `python migrate.py --seed-demo` in this step.
+   To add the demo fleet and historical incidents during setup, use `python migrate.py --seed-demo` in this step.
 
 ### Start the app after setup
 
