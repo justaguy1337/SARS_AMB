@@ -7,11 +7,12 @@ SARS is a demo for reviewing emergency calls, assigning ambulances, and tracking
 Requires Node.js with npm and Python 3.11 or later. From the repository root, start the backend in PowerShell:
 
 ```powershell
-cd backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload
+.\venv\Scripts\activate.bat
+
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload
 ```
 
 In another terminal at the repository root:
