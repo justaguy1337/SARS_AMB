@@ -2,17 +2,17 @@
 
 SARS is a dispatch and fleet-tracking demo for emergency response teams. Dispatchers can log incidents, compare road routes, assign an ambulance, and monitor its progress to the pickup. Drivers see their assigned ambulance and route.
 
-[Docker quick start](#run-with-docker) · [Configuration](#configuration) · [Dispatch workflow](#dispatch-workflow) · [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md)
+[Docker quick start](#run-with-docker) · [Configuration](#configuration) · [Dispatch workflow](#dispatch-workflow) · [Phase 2 roadmap](./docs/SARS_PHASE2_IMPLEMENTATION.md)
 
 ## Features
 
 - **Emergency intake** with manual reports and optional Groq call transcription.
 - **Route-based dispatch** using TomTom road routes and pickup ETAs. PostgreSQL constraints prevent multiple active assignments for the same ambulance or emergency.
 - **Dispatch tracking** with a simulated ambulance position, a pickup countdown, and a route line that shrinks as the ambulance moves.
-- **WhatsApp notifications** through Twilio, with delivery status and retry for confirmed failures. [WhatsApp integration guide](./WHATSAPP_INTEGRATION_GUIDE.md)
+- **WhatsApp notifications** through Twilio, with delivery status and retry for confirmed failures. [WhatsApp integration guide](./docs/WHATSAPP_INTEGRATION_GUIDE.md)
 - **Role-based access** for drivers, dispatchers, and admins.
 
-Tracking uses simulated vehicle movement, and historical analytics include demo data. Live GPS and shared deployment are tracked in the [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md).
+Tracking uses simulated vehicle movement, and historical analytics include demo data. Live GPS and shared deployment are tracked in the [Phase 2 roadmap](./docs/SARS_PHASE2_IMPLEMENTATION.md).
 
 ## Run with Docker
 
@@ -99,7 +99,7 @@ Edit `backend/.env` using [backend/.env.example](./backend/.env.example) as a re
 | PostgreSQL | `SARS_DATABASE_URL` is required without Docker. Use `postgresql://YOUR_USER:YOUR_PASSWORD@localhost:5432/sars` and URL-encode special characters in the credentials. Compose supplies its own connection URL. |
 | Staff signup | Set separate long, random values for `SARS_DISPATCHER_SETUP_CODE` and `SARS_ADMIN_SETUP_CODE`. Enter the matching code when creating an account. |
 | Call transcription | Set `GROQ_API_KEY`. |
-| WhatsApp | Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` for your Twilio account. Set `TWILIO_WHATSAPP_NUMBER` to your Twilio sender. The [WhatsApp guide](./WHATSAPP_INTEGRATION_GUIDE.md) covers public HTTPS callbacks, templates, and delivery troubleshooting. |
+| WhatsApp | Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` for your Twilio account. Set `TWILIO_WHATSAPP_NUMBER` to your Twilio sender. The [WhatsApp guide](./docs/WHATSAPP_INTEGRATION_GUIDE.md) covers public HTTPS callbacks, templates, and delivery troubleshooting. |
 | Custom frontend origins | Set `SARS_FRONTEND_ORIGINS` to a comma-separated list of allowed origins if they differ from the local defaults. |
 | Secure session cookies | Use `SARS_SECURE_COOKIES=1` for an HTTPS deployment when the backend receives HTTP from a proxy. Leave it unset for local HTTP. |
 
@@ -149,7 +149,7 @@ Tracking is simulated from the saved route and elapsed time. WhatsApp messages a
 
 ### Database recommendation
 
-Use SQLite for accounts on a single backend host with persistent storage. Move the account store to shared storage before running multiple backend hosts. Keep PostgreSQL for operational data and consider PostGIS when live GPS needs nearby-vehicle searches. Store the latest vehicle position separately from GPS history, then rank nearby vehicles by road ETA. [Phase 2 roadmap](./SARS_PHASE2_IMPLEMENTATION.md#database-recommendation)
+Use SQLite for accounts on a single backend host with persistent storage. Move the account store to shared storage before running multiple backend hosts. Keep PostgreSQL for operational data and consider PostGIS when live GPS needs nearby-vehicle searches. Store the latest vehicle position separately from GPS history, then rank nearby vehicles by road ETA. [Phase 2 roadmap](./docs/SARS_PHASE2_IMPLEMENTATION.md#database-recommendation)
 
 ## Tests
 

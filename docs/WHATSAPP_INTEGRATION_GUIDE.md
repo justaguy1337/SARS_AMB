@@ -38,4 +38,4 @@ For dispatch assignments outside the WhatsApp conversation window, set `SARS_TWI
 | Error 63015 | Rejoin the Sandbox using the current join code. Sandbox enrollment expires after three days. |
 | Error 63016 | The dispatch uses a free-form message. Send an inbound WhatsApp message to the Sandbox to reopen the 24-hour customer service window, or configure an approved template for outbound messages outside that window. |
 
-See [Twilio WhatsApp delivery troubleshooting](https://help.twilio.com/articles/360009017934-Troubleshooting-Undelivered-Twilio-for-WhatsApp-Messages) and the [main project setup](./README.md).
+See [Twilio WhatsApp delivery troubleshooting](https://help.twilio.com/articles/360009017934-Troubleshooting-Undelivered-Twilio-for-WhatsApp-Messages) and the [main project setup](../README.md).
