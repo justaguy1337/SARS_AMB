@@ -118,6 +118,27 @@ For records created before shared storage, **Active Emergencies → Import local
 
 ## Architecture and data
 
+```mermaid
+flowchart LR
+    U["Dispatcher / Driver"] --> UI["React app<br/>dashboard, dispatch,<br/>tracking"]
+    UI -->|"geocode, routes, traffic"| TT["TomTom APIs"]
+    UI -->|"/api, 1 s fleet poll"| NG["Nginx<br/>static files + proxy"]
+    NG --> API["FastAPI<br/>auth, validation,<br/>role checks"]
+
+    API -->|"sign in"| AC[("SQLite<br/>accounts / sessions")]
+    API -->|"call audio"| AI["Groq<br/>Whisper -> gpt-oss-120b<br/>field extraction"]
+    API -->|"dispatch"| TX["Dispatch transaction<br/>lock -> validate -><br/>save + queue message"]
+    API -->|"track"| JR["Journey snapshot<br/>simulated position + ETA"]
+
+    TX --> PG[("PostgreSQL<br/>emergencies / units<br/>dispatches / events<br/>message queue")]
+    JR --> PG
+    PG -->|"pending message"| WK["Outbox worker<br/>claim -> send -> record"]
+    WK --> TW["Twilio WhatsApp"]
+    TW -.->|"signed status callback"| API
+```
+
+Tracking is simulated from the saved route and elapsed time. WhatsApp messages are sent after the dispatch is saved, so a slow Twilio response does not delay it.
+
 | Component | Path and responsibility |
 | --- | --- |
 | React and Material UI | [`src/`](./src) contains the dashboard, operator workflows, tracking views, and integration clients. |
